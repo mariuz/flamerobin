@@ -1,5 +1,5 @@
 /*
-  Copyright (c) 2004-2022 The FlameRobin Development Team
+  Copyright (c) 2004-2026 The FlameRobin Development Team
 
   Permission is hereby granted, free of charge, to any person obtaining
   a copy of this software and associated documentation files (the
@@ -30,14 +30,19 @@
 
 class ProgressIndicator;
 
-class Generator: public MetadataItem
+class Generator : public MetadataItem
 {
+    friend class Generators;
+
+    static std::string getLoadStatement();
 private:
-    int64_t valueM;
-    int64_t initialValueM;
-    int64_t incrementalValueM;
+    std::optional<int64_t> valueM;
+    std::optional<int64_t> initialValueM;
+    std::optional<int64_t> incrementalValueM;
     std::vector<Privilege> privilegesM;
-    void setValue(int64_t value);
+    bool hasValue() const { return valueM.has_value(); }
+    void loadProperties(fr::IStatementPtr& statement);
+    void loadValue(MetadataLoader* loader, std::string name);
 protected:
     virtual void loadProperties();
 public:
@@ -48,11 +53,12 @@ public:
     virtual const wxString getTypeName() const;
     virtual void acceptVisitor(MetadataItemVisitor* visitor);
     wxString getSource();
-    std::vector<Privilege>* getPrivileges(bool splitPerGrantor=true);
+    std::vector<Privilege>* getPrivileges(bool splitPerGrantor = true);
 };
 
-class Generators: public MetadataCollection<Generator>
+class Generators : public MetadataCollection<Generator>
 {
+    static std::string getLoadStatement(bool isFB30OrHigher);
 protected:
     virtual void loadChildren();
 public:
