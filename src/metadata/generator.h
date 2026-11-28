@@ -24,6 +24,8 @@
 #ifndef FR_GENERATOR_H
 #define FR_GENERATOR_H
 
+#include <optional>
+
 #include "metadata/collection.h"
 #include "metadata/database.h"
 #include "metadata/privilege.h"
