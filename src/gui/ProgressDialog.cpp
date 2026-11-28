@@ -248,6 +248,7 @@ void ProgressDialog::stepProgress(int stepAmount, size_t progressLevel)
 void ProgressDialog::doShow()
 {
     enableOtherWindows(false);
+    CentreOnParent();
     Show();
     Enable();
     doUpdate();

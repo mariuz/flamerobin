@@ -202,7 +202,7 @@ void MetadataItemPropertiesPanel::loadPage()
     MetadataLoaderTransaction tr((db) ? db->getMetadataLoader() : 0);
     SubjectLocker lock(objectM);
 
-    ProgressDialog pd(0, _("Processing template..."));
+    ProgressDialog pd(wxGetTopLevelParent(this), _("Processing template..."));
     pd.doShow();
 
     wxString htmlpage;
