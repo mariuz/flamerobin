@@ -31,8 +31,8 @@
 #endif
 
 
-
 #include "core/FRError.h"
+#include "core/ProgressIndicator.h"
 #include "core/StringUtils.h"
 #include "engine/MetadataLoader.h"
 #include "metadata/database.h"
@@ -40,16 +40,51 @@
 #include "metadata/MetadataItemVisitor.h"
 #include "sql/StatementBuilder.h"
 
+// Generator
+
+/*static*/
+std::string Generator::getLoadStatement()
+{
+    std::string stmt("select rdb$generator_name, rdb$initial_value, rdb$generator_increment"
+        " from rdb$generators"
+        " where rdb$generator_name = ?");
+    return stmt;
+}
+
 Generator::Generator(DatabasePtr database, const wxString& name)
-    : MetadataItem(ntGenerator, database.get(), name), 
-    initialValueM(0) ,incrementalValueM(0)
+    : MetadataItem(ntGenerator, database.get(), name)
 {
 }
 
 int64_t Generator::getValue()
 {
     ensurePropertiesLoaded();
-    return valueM;
+    return valueM.value_or(0);
+}
+
+void Generator::invalidate()
+{
+    generatorMetadataLoadedM = false;
+    MetadataItem::invalidate();
+}
+
+void Generator::loadValue()
+{
+    DatabasePtr db = getDatabase();
+    if (db->getODSVersion().isFB30OrHigher() && !generatorMetadataLoadedM)
+    {
+        loadProperties();
+        return;
+    }
+
+    MetadataLoader* loader = db->getMetadataLoader();
+    MetadataLoaderTransaction tr(loader);
+    wxMBConv* converter = db->getCharsetConverter();
+    std::string sqlName(wx2std(getQuotedName(), converter));
+    loadValue(loader, sqlName);
+
+    setPropertiesLoaded(true);
+    notifyObservers();
 }
 
 void Generator::loadProperties()
@@ -65,31 +100,58 @@ void Generator::loadProperties()
     // setString() into a parameter getName_() is used, but for dynamically
     // building the SQL statement getQuotedName() must be used!
     std::string sqlName(wx2std(getQuotedName(), converter));
-    // do not use cached statements, because this can not be reused
-    fr::IStatementPtr st1 = loader->createStatement(
-        "select gen_id(" + sqlName + ", 0) from rdb$database");
+    loadValue(loader, sqlName);
 
-    st1->execute();
-    st1->fetch();
-    valueM = st1->getInt64(0);
-    if (db->getODSVersion().isFB30OrHigher())
+    if (db->getODSVersion().isFB30OrHigher() && !generatorMetadataLoadedM)
     {
-        std::string sql("select RDB$INITIAL_VALUE, RDB$GENERATOR_INCREMENT from RDB$GENERATORS "
-            "where RDB$GENERATOR_NAME = ? "
-        );
-        fr::IStatementPtr& st2 = loader->getStatement(sql);
-        st2->setString(0, wx2std(getName_(), converter));
-        st2->execute();
-        if (st2->fetch()) {
-            initialValueM = st2->getInt64(0);
-            incrementalValueM = st2->getInt64(1);
-
+        fr::IStatementPtr& st = loader->getStatement(getLoadStatement());
+        st->setString(0, wx2std(getName_(), converter));
+        st->execute();
+        if (st->fetch())
+            loadProperties(st);
+        else
+        {
+            initialValueM.reset();
+            incrementalValueM.reset();
         }
-
     }
 
     setPropertiesLoaded(true);
     notifyObservers();
+}
+
+bool Generator::loadProperties(fr::IStatementPtr& statement)
+{
+    std::optional<int64_t> newInitial;
+    if (!statement->isNull(1))
+        newInitial = statement->getInt64(1);
+
+    std::optional<int64_t> newIncrement;
+    if (!statement->isNull(2))
+        newIncrement = statement->getInt64(2);
+
+    bool changed = (initialValueM != newInitial)
+        || (incrementalValueM != newIncrement);
+    initialValueM = newInitial;
+    incrementalValueM = newIncrement;
+    generatorMetadataLoadedM = true;
+    return changed;
+}
+
+bool Generator::loadValue(MetadataLoader* loader, const std::string& name)
+{
+    // do not use cached statements, because this can not be reused
+    fr::IStatementPtr st = loader->createStatement(
+        "select gen_id(" + name + ", 0) from rdb$database");
+
+    st->execute();
+    std::optional<int64_t> newVal = 0;
+    if (st->fetch() && !st->isNull(0))
+        newVal = st->getInt64(0);
+
+    bool changed = (valueM != newVal);
+    valueM = newVal;
+    return changed;
 }
 
 const wxString Generator::getTypeName() const
@@ -105,15 +167,20 @@ void Generator::acceptVisitor(MetadataItemVisitor* visitor)
 wxString Generator::getSource()
 {
     ensurePropertiesLoaded();
+
     StatementBuilder sql;
-    sql << "SEQUENCE" << " " << getQuotedName() << " ";
-    if (initialValueM != 0) {
-        sql << kwSTART << " " << kwWITH << " " << std::to_string(initialValueM);
-        if (incrementalValueM != 0) {
-            sql << " INCREMENT BY " << std::to_string(incrementalValueM); 
-        }
+    sql << kwSEQUENCE << " " << getQuotedName();
+    if (initialValueM.value_or(0) != 0)
+    {
+        sql << " " << kwSTART << " " << kwWITH << " "
+            << std::to_string(initialValueM.value());
     }
-    return sql ;
+    if (incrementalValueM.value_or(1) != 1)
+    {
+        sql << " " << kwINCREMENT << " " << kwBY << " "
+            << std::to_string(incrementalValueM.value());
+    }
+    return sql;
 }
 
 std::vector<Privilege>* Generator::getPrivileges(bool splitPerGrantor)
@@ -171,6 +238,20 @@ std::vector<Privilege>* Generator::getPrivileges(bool splitPerGrantor)
 }
 
 // Generators collection
+
+/*static*/
+std::string Generators::getLoadStatement(bool isFB30OrHigher)
+{
+    std::string stmt("select rdb$generator_name");
+    if (isFB30OrHigher)
+    {
+        stmt += ", rdb$initial_value, rdb$generator_increment";
+    }
+    stmt += " from rdb$generators";
+    stmt += " where rdb$system_flag is null or rdb$system_flag = 0 order by 1";
+    return stmt;
+}
+
 Generators::Generators(DatabasePtr database)
     : MetadataCollection<Generator>(ntGenerators, database, _("Sequences"))
 {
@@ -183,10 +264,57 @@ void Generators::acceptVisitor(MetadataItemVisitor* visitor)
 
 void Generators::load(ProgressIndicator* progressIndicator)
 {
-    wxString stmt = "select rdb$generator_name from rdb$generators"
-        " where (rdb$system_flag = 0 or rdb$system_flag is null)"
-        " order by 1";
-    setItems(getDatabase()->loadIdentifiers(stmt, progressIndicator));
+    DatabasePtr db = getDatabase();
+    MetadataLoader* loader = db->getMetadataLoader();
+    MetadataLoaderTransaction tr(loader);
+    wxMBConv* converter = db->getCharsetConverter();
+
+    bool isFB30OrHigher = db->getODSVersion().isFB30OrHigher();
+    fr::IStatementPtr& st = loader->getStatement(getLoadStatement(isFB30OrHigher));
+
+    CollectionType generators;
+    st->execute();
+    checkProgressIndicatorCanceled(progressIndicator);
+    while (st->fetch())
+    {
+        if (!st->isNull(0))
+        {
+            std::string s = st->getString(0);
+            wxString name(std2wxIdentifier(s, converter));
+
+            bool existed = true;
+            GeneratorPtr generator = findByName(name);
+            if (!generator)
+            {
+                existed = false;
+                generator.reset(new Generator(db, name));
+                initializeLockCount(generator, getLockCount());
+            }
+            generators.push_back(generator);
+            bool changed = false;
+            if (isFB30OrHigher)
+                changed = generator->loadProperties(st);
+
+            // refresh the value if the generator did already exist and value was loaded
+            if (generator->hasValue())
+            {
+                // IMPORTANT: for all other loading where the name of the db object is
+                // setString() into a parameter getName_() is used, but for dynamically
+                // building the SQL statement getQuotedName() must be used!
+                std::string sqlName(wx2std(generator->getQuotedName(), converter));
+                if (generator->loadValue(loader, sqlName))
+                    changed = true;
+
+                // everything is updated
+                generator->setPropertiesLoaded(true);
+            }
+            if (existed && changed)
+                generator->notifyObservers();
+        }
+        checkProgressIndicatorCanceled(progressIndicator);
+    }
+
+    setItems(generators);
 }
 
 void Generators::loadChildren()
@@ -198,3 +326,4 @@ const wxString Generators::getTypeName() const
 {
     return "SEQUENCE_COLLECTION";
 }
+

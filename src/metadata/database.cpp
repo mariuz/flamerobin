@@ -563,8 +563,7 @@ void Database::loadGeneratorValues()
         it != generatorsM->end(); ++it)
     {
         // make sure generator value is reloaded from database
-        (*it)->invalidate();
-        (*it)->ensurePropertiesLoaded();
+        (*it)->loadValue();
     }
 }
 
