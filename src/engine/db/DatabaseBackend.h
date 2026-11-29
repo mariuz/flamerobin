@@ -29,6 +29,7 @@
 #include <memory>
 #include <map>
 #include <array>
+#include <cstdint>
 
 namespace fr
 {

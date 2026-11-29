@@ -668,18 +668,21 @@ MetadataItem* Database::findByNameAndType(NodeType nt, const wxString& name)
             return viewsM->findByName(name).get();
             break;
         case ntTrigger:
+            if ((item = DMLtriggersM->findByName(name).get()))
+                return item;
+            if ((item = DBTriggersM->findByName(name).get()))
+                return item;
+            return DDLTriggersM->findByName(name).get();
+            break;
         case ntDMLTrigger:
-            if ((item = DMLtriggersM->findByName(name).get())) {
-                return item;
-            }
+            return DMLtriggersM->findByName(name).get();
+            break;
         case ntDBTrigger:
-            if ((item = DBTriggersM->findByName(name).get())) {
-                return item;
-            }
+            return DBTriggersM->findByName(name).get();
+            break;
         case ntDDLTrigger:
-            if ((item = DDLTriggersM->findByName(name).get())) {
-                return item;
-            }
+            return DDLTriggersM->findByName(name).get();
+            break;
         case ntProcedure:
             return proceduresM->findByName(name).get();
             break;

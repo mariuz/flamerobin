@@ -273,16 +273,17 @@ SqlStatement::SqlStatement(const wxString& sql, Database *db, const wxString&
             objectTypeM = ntUDF;
             break;
         case kwFUNCTION:
-            if (actionM == actCREATE || actionM == actALTER ||
-                actionM == actCREATE_OR_ALTER) {
+            if (actionM == actCREATE || actionM == actRECREATE ||
+                actionM == actALTER || actionM == actCREATE_OR_ALTER) {
                 if (tokensM[0] == kwDECLARE)
                     objectTypeM = ntUDF;
                 else
                     objectTypeM = ntFunctionSQL;
-            }else{ 
-                    objectTypeM = ntFunctionSQL;
-                    if (databaseM->findByNameAndType(ntUDF, nameM.get())) 
-                        objectTypeM = ntUDF;
+            }
+            else {
+                objectTypeM = ntFunctionSQL;
+                if (databaseM && databaseM->findByNameAndType(ntUDF, nameM.get()))
+                    objectTypeM = ntUDF;
             }
             break;
         case kwGENERATOR:
@@ -309,51 +310,63 @@ SqlStatement::SqlStatement(const wxString& sql, Database *db, const wxString&
             }
             break;
         case kwTRIGGER:
-            if (actionM == actCREATE || actionM == actALTER || 
-                actionM == actCREATE_OR_ALTER) {
+            if (actionM == actCREATE || actionM == actRECREATE ||
+                actionM == actALTER || actionM == actCREATE_OR_ALTER)
+            {
                 stt = tokenizer.getCurrentToken();
-                if (stt == kwACTIVE || stt == kwINACTIVE || 
-                    stt == kwBEFORE || stt == kwAFTER ||
-                    stt == kwON) {
-                    if (stt == kwACTIVE || stt == kwINACTIVE) {
-                        tokenizer.jumpToken(false);
-                        stt = tokenizer.getCurrentToken();
+                if (stt == kwACTIVE || stt == kwINACTIVE)
+                {
+                    tokensM.add(stt);
+                    tokenStringsM[tokensM.size() - 1] =
+                        tokenizer.getCurrentTokenString();
+                    tokenizer.jumpToken(false);
+                    stt = tokenizer.getCurrentToken();
+                }
+
+                if (stt == kwFOR) // Legacy DML Trigger
+                {
+                    objectTypeM = ntDMLTrigger;
+                }
+                else if (stt == kwON) // DB Trigger
+                {
+                    objectTypeM = ntDBTrigger;
+                }
+                else if (stt == kwBEFORE || stt == kwAFTER)
+                {
+                    tokensM.add(stt);
+                    tokenStringsM[tokensM.size() - 1] =
+                        tokenizer.getCurrentTokenString();
+                    tokenizer.jumpToken(false);
+                    stt = tokenizer.getCurrentToken();
+                    if (stt == kwINSERT || stt == kwUPDATE ||
+                        stt == kwDELETE) // SQL 2003 DML Trigger
+                    {
                         objectTypeM = ntDMLTrigger;
-                        if (databaseM->findByNameAndType(ntDBTrigger, nameM.get())) {
-                            objectTypeM = ntDBTrigger;
-                        }
-                        if (databaseM->findByNameAndType(ntDDLTrigger, nameM.get())) {
-                            objectTypeM = ntDDLTrigger;
-                        }
                     }
-                    else {
-                        if (stt == kwON) { // DB Trigger
+                    else
+                        objectTypeM = ntDDLTrigger;
+                }
+                else
+                {
+                    objectTypeM = ntDMLTrigger;
+                    if (databaseM)
+                    {
+                        if (databaseM->findByNameAndType(ntDBTrigger, nameM.get()))
                             objectTypeM = ntDBTrigger;
-                        }
-                        else {
-                            tokenizer.jumpToken(false);
-                            stt = tokenizer.getCurrentToken();
-                            if (stt == kwINSERT || stt == kwUPDATE ||
-                                stt == kwDELETE) { // SQL 2003 DML Trigger
-                                objectTypeM = ntDMLTrigger;
-                            }
-                            else
-                                objectTypeM = ntDDLTrigger;
-                        }
+                        else if (databaseM->findByNameAndType(ntDDLTrigger, nameM.get()))
+                            objectTypeM = ntDDLTrigger;
                     }
                 }
-                else // Legacy DML Trigger
-                    objectTypeM = ntDMLTrigger;
             }
-            else {
+            else
+            {
                 objectTypeM = ntDMLTrigger;
-                if (actionM == actDROP) {
-                    if (databaseM->findByNameAndType(ntDBTrigger, nameM.get())) {
+                if (actionM == actDROP && databaseM)
+                {
+                    if (databaseM->findByNameAndType(ntDBTrigger, nameM.get()))
                         objectTypeM = ntDBTrigger;
-                    }
-                    if (databaseM->findByNameAndType(ntDDLTrigger, nameM.get())) {
+                    else if (databaseM->findByNameAndType(ntDDLTrigger, nameM.get()))
                         objectTypeM = ntDDLTrigger;
-                    }
                 }
             }
             break;
@@ -479,15 +492,33 @@ wxString SqlStatement::getTerminator() const
 
 Relation* SqlStatement::getCreateTriggerRelation() const
 {
-    if (objectTypeM == ntDMLTrigger && databaseM
-        && tokensM[identifierTokenIndexM + 1] == kwFOR
-        && tokensM[identifierTokenIndexM + 2] == tkIDENTIFIER)
+    if (objectTypeM == ntDMLTrigger && databaseM)
     {
-        Identifier id;
-        std::map<int, wxString>::const_iterator ci =
-            tokenStringsM.find(identifierTokenIndexM+2);
-        id.setFromSql((*ci).second);
-        return databaseM->findRelation(id);
+        if (tokensM[identifierTokenIndexM + 1] == kwFOR
+            && tokensM[identifierTokenIndexM + 2] == tkIDENTIFIER)
+        {
+            Identifier id;
+            std::map<int, wxString>::const_iterator ci =
+                tokenStringsM.find(identifierTokenIndexM + 2);
+            id.setFromSql((*ci).second);
+            return databaseM->findRelation(id);
+        }
+        // SQL-2003 relation trigger:
+        // [ACTIVE | INACTIVE] {BEFORE | AFTER} <mutation_list> ON <relation_name>
+        for (size_t i = identifierTokenIndexM + 1; i + 1 < tokensM.size(); ++i)
+        {
+            SqlTokenType t = tokensM[i];
+            if (t == kwAS || t == kwPOSITION || t == kwSQL || t == kwEXTERNAL)
+                break;
+            if (t == kwON && tokensM[i + 1] == tkIDENTIFIER)
+            {
+                Identifier id;
+                std::map<int, wxString>::const_iterator ci =
+                    tokenStringsM.find(i + 1);
+                id.setFromSql((*ci).second);
+                return databaseM->findRelation(id);
+            }
+        }
     }
     return 0;
 }

@@ -939,6 +939,15 @@ add_executable(gtt_index_test
 target_link_libraries(gtt_index_test ${wxWidgets_LIBRARIES})
 add_test(NAME gtt_index_test COMMAND gtt_index_test)
 
+# Regression test for issue #798 (SqlStatement bug on trigger creation and RECREATE TRIGGER).
+add_executable(sql_statement_trigger_test
+    ${SOURCEDIR}/sql/SqlStatementTriggerTest.cpp
+    ${SOURCEDIR}/sql/SqlStatement.cpp
+    ${SQL_TEST_STUB_SOURCES}
+)
+target_link_libraries(sql_statement_trigger_test ${wxWidgets_LIBRARIES})
+add_test(NAME sql_statement_trigger_test COMMAND sql_statement_trigger_test)
+
 # Regression test for issue #717 (Database properties form refreshing via Ctrl+R / F5).
 add_executable(database_properties_refresh_test
     ${SOURCEDIR}/metadata/DatabasePropertiesRefreshTest.cpp

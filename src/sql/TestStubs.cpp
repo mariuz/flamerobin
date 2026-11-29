@@ -386,6 +386,34 @@ DBTrigger::DBTrigger(DatabasePtr database, const wxString& name)
     : Trigger(ntDBTrigger, database, name) {}
 void DBTrigger::acceptVisitor(MetadataItemVisitor*) {}
 
+DMLTriggers::DMLTriggers(DatabasePtr database)
+    : MetadataCollection<DMLTrigger>(ntDMLTriggers, database, _("Triggers")) {}
+void DMLTriggers::acceptVisitor(MetadataItemVisitor*) {}
+void DMLTriggers::load(ProgressIndicator*) {}
+void DMLTriggers::loadChildren() {}
+const wxString DMLTriggers::getTypeName() const { return "TRIGGER_COLLECTION"; }
+
+DBTriggers::DBTriggers(DatabasePtr database)
+    : MetadataCollection<DBTrigger>(ntDBTriggers, database, _("Database Triggers")) {}
+void DBTriggers::acceptVisitor(MetadataItemVisitor*) {}
+void DBTriggers::load(ProgressIndicator*) {}
+void DBTriggers::loadChildren() {}
+const wxString DBTriggers::getTypeName() const { return "TRIGGER_COLLECTION"; }
+
+DDLTriggers::DDLTriggers(DatabasePtr database)
+    : MetadataCollection<DDLTrigger>(ntDDLTriggers, database, _("DDL Triggers")) {}
+void DDLTriggers::acceptVisitor(MetadataItemVisitor*) {}
+void DDLTriggers::load(ProgressIndicator*) {}
+void DDLTriggers::loadChildren() {}
+const wxString DDLTriggers::getTypeName() const { return "TRIGGER_COLLECTION"; }
+
+Tables::Tables(DatabasePtr database)
+    : MetadataCollection<Table>(ntTables, database, _("Tables")) {}
+void Tables::acceptVisitor(MetadataItemVisitor*) {}
+void Tables::load(ProgressIndicator*) {}
+void Tables::loadChildren() {}
+const wxString Tables::getTypeName() const { return "TABLE_COLLECTION"; }
+
 // --- Database Stubs ---
 void DatabaseODSVersion::load(const fr::DatabaseInfoData& infoData)
 {
@@ -438,6 +466,27 @@ MetadataItem* Database::findByNameAndType(NodeType nt, const wxString& name)
         return proceduresM->findByName(name).get();
     if (nt == ntTable && tablesM)
         return tablesM->findByName(name).get();
+    if (nt == ntTrigger)
+    {
+        if (DMLtriggersM)
+        {
+            if (MetadataItem* item = DMLtriggersM->findByName(name).get())
+                return item;
+        }
+        if (DBTriggersM)
+        {
+            if (MetadataItem* item = DBTriggersM->findByName(name).get())
+                return item;
+        }
+        if (DDLTriggersM)
+            return DDLTriggersM->findByName(name).get();
+    }
+    if (nt == ntDMLTrigger && DMLtriggersM)
+        return DMLtriggersM->findByName(name).get();
+    if (nt == ntDBTrigger && DBTriggersM)
+        return DBTriggersM->findByName(name).get();
+    if (nt == ntDDLTrigger && DDLTriggersM)
+        return DDLTriggersM->findByName(name).get();
     return nullptr;
 }
 
@@ -502,7 +551,43 @@ SysPackagesPtr Database::getSysPackages()
         sysPackagesM.reset(new SysPackages(getDatabase()));
     return sysPackagesM;
 }
-Relation* Database::findRelation(const Identifier&) { return nullptr; }
+
+DMLTriggersPtr Database::getDMLTriggers()
+{
+    if (!DMLtriggersM)
+        DMLtriggersM.reset(new DMLTriggers(getDatabase()));
+    return DMLtriggersM;
+}
+
+DBTriggersPtr Database::getDBTriggers()
+{
+    if (!DBTriggersM)
+        DBTriggersM.reset(new DBTriggers(getDatabase()));
+    return DBTriggersM;
+}
+
+DDLTriggersPtr Database::getDDLTriggers()
+{
+    if (!DDLTriggersM)
+        DDLTriggersM.reset(new DDLTriggers(getDatabase()));
+    return DDLTriggersM;
+}
+
+TablesPtr Database::getTables()
+{
+    if (!tablesM)
+        tablesM.reset(new Tables(getDatabase()));
+    return tablesM;
+}
+Relation* Database::findRelation(const Identifier& name)
+{
+    if (tablesM)
+    {
+        if (TablePtr t = tablesM->findByName(name.get()))
+            return t.get();
+    }
+    return nullptr;
+}
 CharacterSetPtr Database::getCharsetById(int) { return CharacterSetPtr(); }
 DatabasePtr Database::getDatabase() const { return std::const_pointer_cast<Database>(shared_from_this()); }
 const wxString Database::getTypeName() const { return ""; }
