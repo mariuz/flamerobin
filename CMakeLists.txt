@@ -759,8 +759,8 @@ if(APPLE)
 endif (APPLE)
 
 # Organize Visual Studio projects (possibly others so it's outside the WIN32 section)
-source_group(TREE ${SOURCEDIR} PREFIX "Source Files" FILES ${SOURCE_LIST})
-source_group(TREE ${SOURCEDIR} PREFIX "Header Files" FILES ${HEADER_LIST})
+source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/${SOURCEDIR} PREFIX "Source Files" FILES ${SOURCE_LIST})
+source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/${SOURCEDIR} PREFIX "Header Files" FILES ${HEADER_LIST})
 source_group("Resource Files" FILES ${RESOURCE_LIST})
 
 set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT flamerobin)
