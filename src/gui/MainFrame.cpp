@@ -1931,7 +1931,7 @@ void MainFrame::OnMenuGetServerVersion(wxCommandEvent& WXUNUSED(event))
     {
         // progress dialog will get closed in case of fatal exception or when
         // retieving is complete
-        ProgressDialog pd(0, _("Retrieving server version"), 1);
+        ProgressDialog pd(this, _("Retrieving server version"), 1);
         pd.doShow();
         fr::IServicePtr svc = getDALService(s.get(), &pd, false);    // false = no need for sysdba
         if (!svc)
@@ -2807,7 +2807,7 @@ void MainFrame::executeSysTemplate(const wxString& name, MetadataItem* item,
         return;
 
     wxString code;
-    ProgressDialog pd(0, _("Processing template..."));
+    ProgressDialog pd(this, _("Processing template..."));
     CodeTemplateProcessor tp(item, parentWindow);
     tp.processTemplateFile(code, config().getSysTemplateFileName(name),
         item, &pd);
@@ -2818,7 +2818,7 @@ void MainFrame::executeCodeTemplate(const wxFileName& fileName,
     MetadataItem* item, DatabasePtr database)
 {
     wxString code;
-    ProgressDialog pd(0, _("Processing template..."));
+    ProgressDialog pd(this, _("Processing template..."));
     CodeTemplateProcessor tp(item, this);
     tp.processTemplateFile(code, fileName, item, &pd);
     handleTemplateOutput(tp, database, code);
