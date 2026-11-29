@@ -62,6 +62,31 @@ int64_t Generator::getValue()
     return valueM.value_or(0);
 }
 
+void Generator::invalidate()
+{
+    generatorMetadataLoadedM = false;
+    MetadataItem::invalidate();
+}
+
+void Generator::loadValue()
+{
+    DatabasePtr db = getDatabase();
+    if (db->getODSVersion().isFB30OrHigher() && !generatorMetadataLoadedM)
+    {
+        loadProperties();
+        return;
+    }
+
+    MetadataLoader* loader = db->getMetadataLoader();
+    MetadataLoaderTransaction tr(loader);
+    wxMBConv* converter = db->getCharsetConverter();
+    std::string sqlName(wx2std(getQuotedName(), converter));
+    loadValue(loader, sqlName);
+
+    setPropertiesLoaded(true);
+    notifyObservers();
+}
+
 void Generator::loadProperties()
 {
     setPropertiesLoaded(false);
@@ -77,34 +102,56 @@ void Generator::loadProperties()
     std::string sqlName(wx2std(getQuotedName(), converter));
     loadValue(loader, sqlName);
 
-    if (db->getODSVersion().isFB30OrHigher())
+    if (db->getODSVersion().isFB30OrHigher() && !generatorMetadataLoadedM)
     {
         fr::IStatementPtr& st = loader->getStatement(getLoadStatement());
-        st->setString(0, sqlName);
+        st->setString(0, wx2std(getName_(), converter));
         st->execute();
         if (st->fetch())
             loadProperties(st);
+        else
+        {
+            initialValueM.reset();
+            incrementalValueM.reset();
+        }
     }
 
     setPropertiesLoaded(true);
     notifyObservers();
 }
 
-void Generator::loadProperties(fr::IStatementPtr& statement)
+bool Generator::loadProperties(fr::IStatementPtr& statement)
 {
-    initialValueM = statement->getInt64(1);
-    incrementalValueM = statement->getInt64(2);
+    std::optional<int64_t> newInitial;
+    if (!statement->isNull(1))
+        newInitial = statement->getInt64(1);
+
+    std::optional<int64_t> newIncrement;
+    if (!statement->isNull(2))
+        newIncrement = statement->getInt64(2);
+
+    bool changed = (initialValueM != newInitial)
+        || (incrementalValueM != newIncrement);
+    initialValueM = newInitial;
+    incrementalValueM = newIncrement;
+    generatorMetadataLoadedM = true;
+    return changed;
 }
 
-void Generator::loadValue(MetadataLoader* loader, std::string name)
+bool Generator::loadValue(MetadataLoader* loader, const std::string& name)
 {
     // do not use cached statements, because this can not be reused
     fr::IStatementPtr st = loader->createStatement(
         "select gen_id(" + name + ", 0) from rdb$database");
 
     st->execute();
-    st->fetch();
-    valueM = st->getInt64(0);
+    std::optional<int64_t> newVal = 0;
+    if (st->fetch() && !st->isNull(0))
+        newVal = st->getInt64(0);
+
+    bool changed = (valueM != newVal);
+    valueM = newVal;
+    return changed;
 }
 
 const wxString Generator::getTypeName() const
@@ -235,28 +282,34 @@ void Generators::load(ProgressIndicator* progressIndicator)
             std::string s = st->getString(0);
             wxString name(std2wxIdentifier(s, converter));
 
+            bool existed = true;
             GeneratorPtr generator = findByName(name);
             if (!generator)
             {
+                existed = false;
                 generator.reset(new Generator(db, name));
                 initializeLockCount(generator, getLockCount());
             }
             generators.push_back(generator);
+            bool changed = false;
             if (isFB30OrHigher)
-                generator->loadProperties(st);
+                changed = generator->loadProperties(st);
 
-            // refresh the vaue if the generator did already exist and value was loaded
+            // refresh the value if the generator did already exist and value was loaded
             if (generator->hasValue())
             {
                 // IMPORTANT: for all other loading where the name of the db object is
                 // setString() into a parameter getName_() is used, but for dynamically
                 // building the SQL statement getQuotedName() must be used!
                 std::string sqlName(wx2std(generator->getQuotedName(), converter));
-                generator->loadValue(loader, sqlName);
+                if (generator->loadValue(loader, sqlName))
+                    changed = true;
 
                 // everything is updated
                 generator->setPropertiesLoaded(true);
             }
+            if (existed && changed)
+                generator->notifyObservers();
         }
         checkProgressIndicatorCanceled(progressIndicator);
     }

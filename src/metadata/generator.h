@@ -41,15 +41,18 @@ private:
     std::optional<int64_t> valueM;
     std::optional<int64_t> initialValueM;
     std::optional<int64_t> incrementalValueM;
+    bool generatorMetadataLoadedM = false;
     std::vector<Privilege> privilegesM;
     bool hasValue() const { return valueM.has_value(); }
-    void loadProperties(fr::IStatementPtr& statement);
-    void loadValue(MetadataLoader* loader, std::string name);
+    bool loadProperties(fr::IStatementPtr& statement);
+    bool loadValue(MetadataLoader* loader, const std::string& name);
 protected:
     virtual void loadProperties();
 public:
     Generator(DatabasePtr database, const wxString& name);
 
+    virtual void invalidate();
+    void loadValue();
     int64_t getValue();
 
     virtual const wxString getTypeName() const;
