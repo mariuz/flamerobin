@@ -1399,6 +1399,23 @@ add_executable(stats_output_test
 target_link_libraries(stats_output_test ${wxWidgets_LIBRARIES})
 add_test(NAME stats_output_test COMMAND stats_output_test)
 
+# Unit and regression test for Generator and Generators collection (PR #794).
+add_executable(generator_test
+    ${SOURCEDIR}/metadata/GeneratorTest.cpp
+    ${SOURCEDIR}/metadata/generator.cpp
+    ${SOURCEDIR}/metadata/MetadataItemVisitor.cpp
+    ${SOURCEDIR}/sql/Identifier.cpp
+    ${SOURCEDIR}/sql/SqlTokenizer.cpp
+    ${SOURCEDIR}/sql/StatementBuilder.cpp
+    ${SOURCEDIR}/core/Observer.cpp
+    ${SOURCEDIR}/core/Subject.cpp
+    ${SOURCEDIR}/core/Visitor.cpp
+    ${SOURCEDIR}/core/ProgressIndicator.cpp
+    ${SOURCEDIR}/core/FRError.cpp
+)
+target_link_libraries(generator_test ${wxWidgets_LIBRARIES})
+add_test(NAME generator_test COMMAND generator_test)
+
 
 if (APPLE)
         set_target_properties(${PROJECT_NAME} PROPERTIES

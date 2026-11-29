@@ -251,6 +251,8 @@ wxString Procedure::getSqlSecurity() { return ""; }
 
 Generator::Generator(DatabasePtr database, const wxString& name)
     : MetadataItem(ntGenerator, (MetadataItem*)database.get(), name, 0), initialValueM(0), incrementalValueM(0) {}
+void Generator::invalidate() { MetadataItem::invalidate(); }
+void Generator::loadValue() {}
 void Generator::loadProperties() {}
 const wxString Generator::getTypeName() const { return "SEQUENCE"; }
 void Generator::acceptVisitor(MetadataItemVisitor*) {}
