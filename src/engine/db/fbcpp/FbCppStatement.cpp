@@ -899,8 +899,9 @@ std::string FbCppStatement::getColumnTable(int index)
 
 std::string FbCppStatement::getPlan()
 {
-    if (!statementM)
+    if (!statementM || !databasePtrM)
         return "";
+    std::lock_guard<std::recursive_mutex> lock(databasePtrM->getAttachmentMutex());
 
     // The detailed plan is not available on older servers (e.g. Firebird 2.5),
     // so fall back to the legacy plan.
@@ -1054,8 +1055,9 @@ int FbCppStatement::getParameterSize(int index)
 
 int FbCppStatement::getAffectedRows()
 {
-    if (!statementM)
+    if (!statementM || !databasePtrM)
         return 0;
+    std::lock_guard<std::recursive_mutex> lock(databasePtrM->getAttachmentMutex());
 
     auto& attachment = statementM->getAttachment();
     auto& client = attachment.getClient();

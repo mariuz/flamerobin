@@ -1,5 +1,28 @@
+diff --git a/src/fb-cpp/Attachment.cpp b/src/fb-cpp/Attachment.cpp
+index 90300957..20529dcb 100644
+--- a/src/fb-cpp/Attachment.cpp
++++ b/src/fb-cpp/Attachment.cpp
+@@ -78,12 +78,12 @@ void Attachment::disconnectOrDrop(bool drop)
+ 
+ 	StatusWrapper statusWrapper{*client};
+ 
+-	if (drop)
+-		handle->dropDatabase(&statusWrapper);
+-	else
+-		handle->detach(&statusWrapper);
+-
+-	handle.reset();
++	closeAndResetFbRef(handle, [&](fb::IAttachment* raw) {
++		if (drop)
++			raw->dropDatabase(&statusWrapper);
++		else
++			raw->detach(&statusWrapper);
++	});
+ }
+ 
+ 
 diff --git a/src/fb-cpp/Attachment.h b/src/fb-cpp/Attachment.h
-index 957b6b5..26587a3 100644
+index 957b6b5e..26587a3d 100644
 --- a/src/fb-cpp/Attachment.h
 +++ b/src/fb-cpp/Attachment.h
 @@ -52,7 +52,7 @@ namespace fbcpp
@@ -44,7 +67,7 @@ index 957b6b5..26587a3 100644
  		FbRef<fb::IAttachment> handle;
  	};
 diff --git a/src/fb-cpp/BackupManager.h b/src/fb-cpp/BackupManager.h
-index 1f0ba9b..679f20b 100644
+index 1f0ba9b4..679f20be 100644
 --- a/src/fb-cpp/BackupManager.h
 +++ b/src/fb-cpp/BackupManager.h
 @@ -82,7 +82,7 @@ namespace fbcpp
@@ -83,8 +106,45 @@ index 1f0ba9b..679f20b 100644
  			return *this;
  		}
  
+diff --git a/src/fb-cpp/Blob.cpp b/src/fb-cpp/Blob.cpp
+index 4ef7e5c8..c11d6719 100644
+--- a/src/fb-cpp/Blob.cpp
++++ b/src/fb-cpp/Blob.cpp
+@@ -237,14 +237,28 @@ void Blob::cancel()
+ {
+ 	assert(isValid());
+ 
+-	handle->cancel(&statusWrapper);
+-	handle.reset();
++	if (!attachment.isValid() || !transaction.isValid())
++	{
++		handle.reset();
++		return;
++	}
++
++	closeAndResetFbRef(handle, [this](fb::IBlob* raw) {
++		raw->cancel(&statusWrapper);
++	});
+ }
+ 
+ void Blob::close()
+ {
+ 	assert(isValid());
+ 
+-	handle->close(&statusWrapper);
+-	handle.reset();
++	if (!attachment.isValid() || !transaction.isValid())
++	{
++		handle.reset();
++		return;
++	}
++
++	closeAndResetFbRef(handle, [this](fb::IBlob* raw) {
++		raw->close(&statusWrapper);
++	});
+ }
 diff --git a/src/fb-cpp/Blob.h b/src/fb-cpp/Blob.h
-index a3a4407..a521597 100644
+index a3a4407e..a521597d 100644
 --- a/src/fb-cpp/Blob.h
 +++ b/src/fb-cpp/Blob.h
 @@ -49,7 +49,7 @@ namespace fbcpp
@@ -136,8 +196,56 @@ index a3a4407..a521597 100644
  		Attachment& attachment;
  		Transaction& transaction;
  		BlobId id;
+diff --git a/src/fb-cpp/ServiceManager.cpp b/src/fb-cpp/ServiceManager.cpp
+index 2d41fd07..0ca920d6 100644
+--- a/src/fb-cpp/ServiceManager.cpp
++++ b/src/fb-cpp/ServiceManager.cpp
+@@ -191,6 +191,7 @@ void ServiceManager::detachHandle()
+ 	assert(isValid());
+ 
+ 	StatusWrapper statusWrapper{*client};
+-	handle->detach(&statusWrapper);
+-	handle.reset();
++	closeAndResetFbRef(handle, [&](fb::IService* raw) {
++		raw->detach(&statusWrapper);
++	});
+ }
+diff --git a/src/fb-cpp/SmartPtrs.h b/src/fb-cpp/SmartPtrs.h
+index f88de327..f4067392 100644
+--- a/src/fb-cpp/SmartPtrs.h
++++ b/src/fb-cpp/SmartPtrs.h
+@@ -230,6 +230,29 @@ namespace fbcpp
+ 	{
+ 		return FbRef<T>{arg};
+ 	}
++
++	namespace impl
++	{
++		template <typename H, typename Fn>
++		void closeAndResetFbRef(FbRef<H>& ref, Fn&& closeFn)
++		{
++			if (!ref)
++				return;
++
++			H* raw = ref.get();
++			raw->addRef();
++			try
++			{
++				closeFn(raw);
++			}
++			catch (...)
++			{
++				raw->release();
++				throw;
++			}
++			ref.reset();
++		}
++	}  // namespace impl
+ }  // namespace fbcpp
+ 
+ 
 diff --git a/src/fb-cpp/Statement.cpp b/src/fb-cpp/Statement.cpp
-index 6db794e..98d671e 100644
+index 6db794e9..8365c330 100644
 --- a/src/fb-cpp/Statement.cpp
 +++ b/src/fb-cpp/Statement.cpp
 @@ -31,6 +31,15 @@ using namespace fbcpp;
@@ -190,14 +298,21 @@ index 6db794e..98d671e 100644
  				.charSetId = metadata->getCharSet(&statusWrapper, index),
  				.subType = metadata->getSubType(&statusWrapper, index),
  			};
-@@ -235,6 +247,16 @@ void Statement::free()
+@@ -235,29 +247,54 @@ void Statement::free()
  {
  	assert(isValid());
  
 +	closeCursor();
 +
-+	statementHandle->free(&statusWrapper);
-+	statementHandle.reset();
++	if (!attachment || !attachment->isValid())
++	{
++		statementHandle.reset();
++		return;
++	}
++
++	closeAndResetFbRef(statementHandle, [this](fb::IStatement* raw) {
++		raw->free(&statusWrapper);
++	});
 +}
 +
 +void Statement::closeCursor()
@@ -206,8 +321,18 @@ index 6db794e..98d671e 100644
 +
  	if (resultSetHandle)
  	{
- 		resultSetHandle->close(&statusWrapper);
-@@ -242,22 +264,22 @@ void Statement::free()
+-		resultSetHandle->close(&statusWrapper);
+-		resultSetHandle.reset();
++		if (!attachment || !attachment->isValid())
++		{
++			resultSetHandle.reset();
++		}
++		else
++		{
++			closeAndResetFbRef(resultSetHandle, [this](fb::IResultSet* raw) {
++				raw->close(&statusWrapper);
++			});
++		}
  	}
  
  	currentRow = false;
@@ -234,8 +359,23 @@ index 6db794e..98d671e 100644
  }
  
  bool Statement::execute(Transaction& transaction)
+@@ -265,13 +302,7 @@ bool Statement::execute(Transaction& transaction)
+ 	assert(isValid());
+ 	assert(transaction.isValid());
+ 
+-	if (resultSetHandle)
+-	{
+-		resultSetHandle->close(&statusWrapper);
+-		resultSetHandle.reset();
+-	}
+-
+-	currentRow = false;
++	closeCursor();
+ 
+ 	const auto outMessageData = outMessage.data();
+ 
 diff --git a/src/fb-cpp/Statement.h b/src/fb-cpp/Statement.h
-index 1cf1d38..2254ea5 100644
+index 1cf1d38b..2254ea5f 100644
 --- a/src/fb-cpp/Statement.h
 +++ b/src/fb-cpp/Statement.h
 @@ -79,6 +79,10 @@ namespace fbcpp
@@ -291,7 +431,7 @@ index 1cf1d38..2254ea5 100644
  		impl::StatusWrapper statusWrapper;
  		impl::CalendarConverter calendarConverter;
 diff --git a/src/fb-cpp/Transaction.cpp b/src/fb-cpp/Transaction.cpp
-index de8e6f4..233e1ce 100644
+index de8e6f45..49012ac7 100644
 --- a/src/fb-cpp/Transaction.cpp
 +++ b/src/fb-cpp/Transaction.cpp
 @@ -32,7 +32,15 @@ using namespace fbcpp;
@@ -311,7 +451,31 @@ index de8e6f4..233e1ce 100644
  	fb::IMaster* master, StatusWrapper& statusWrapper, const TransactionOptions& options)
  {
  	auto tpbBuilder = fbUnique(master->getUtilInterface()->getXpbBuilder(&statusWrapper, fb::IXpbBuilder::TPB,
-@@ -239,6 +247,21 @@ void Transaction::rollbackRetaining()
+@@ -202,8 +210,9 @@ void Transaction::rollback()
+ 
+ 	StatusWrapper statusWrapper{client};
+ 
+-	handle->rollback(&statusWrapper);
+-	handle.reset();
++	closeAndResetFbRef(handle, [&](fb::ITransaction* raw) {
++		raw->rollback(&statusWrapper);
++	});
+ 	state = TransactionState::ROLLED_BACK;
+ }
+ 
+@@ -214,8 +223,9 @@ void Transaction::commit()
+ 
+ 	StatusWrapper statusWrapper{client};
+ 
+-	handle->commit(&statusWrapper);
+-	handle.reset();
++	closeAndResetFbRef(handle, [&](fb::ITransaction* raw) {
++		raw->commit(&statusWrapper);
++	});
+ 	state = TransactionState::COMMITTED;
+ }
+ 
+@@ -239,6 +249,21 @@ void Transaction::rollbackRetaining()
  	handle->rollbackRetaining(&statusWrapper);
  }
  
@@ -334,7 +498,7 @@ index de8e6f4..233e1ce 100644
  {
  	prepare(std::span<const std::uint8_t>{});
 diff --git a/src/fb-cpp/Transaction.h b/src/fb-cpp/Transaction.h
-index 6e9b2f3..e9914b3 100644
+index 6e9b2f34..e9914b3e 100644
 --- a/src/fb-cpp/Transaction.h
 +++ b/src/fb-cpp/Transaction.h
 @@ -30,6 +30,7 @@

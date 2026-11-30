@@ -4545,9 +4545,9 @@ bool ExecuteSqlFrame::execute(wxString sql, const wxString& terminator,
                 tb->clearFilterAndSort();
                 tb->setStatement(statementM);
             }
-            grid_data->fetchData(transactionAccessModeM == fr::TransactionAccessMode::Read);
-            if (fetchAll)
-                grid_data->fetchAll();
+            grid_data->fetchData(
+                transactionAccessModeM == fr::TransactionAccessMode::Read,
+                false);
             setViewMode(vmGrid);
             updateFilterCountLabel();
             grid_data->AdjustScrollbars();
@@ -4617,6 +4617,17 @@ bool ExecuteSqlFrame::execute(wxString sql, const wxString& terminator,
 
             databaseM->getDALDatabase()->getDetailedCounts(counts2);
             compareCounts(counts1, counts2);
+        }
+
+        if (hasColumns && grid_data)
+        {
+            if (DataGridTable* tb = grid_data->getDataGridTable())
+            {
+                if (fetchAll || tb->getFetchAllRows())
+                    grid_data->fetchAll();
+                else if (tb->canFetchMoreRows())
+                    grid_data->enableIdleFetch();
+            }
         }
 
         if (type != fr::StatementType::Select && !hasColumns) // for other statements: show rows affected
@@ -4773,8 +4784,12 @@ bool ExecuteSqlFrame::commitTransaction()
         flushLogView();
         {
             wxStopWatch sw;
-            if (grid_data && grid_data->getDataGridTable())
-                grid_data->getDataGridTable()->setStatement(nullptr);
+            if (grid_data)
+            {
+                if (DataGridTable* tb = grid_data->getDataGridTable())
+                    tb->setStatement(nullptr);
+                grid_data->ClearGrid();
+            }
             if (statementM != 0)
             {
                 statementM->close();
@@ -4877,8 +4892,12 @@ bool ExecuteSqlFrame::rollbackTransaction()
         flushLogView();
         {
             wxStopWatch sw;
-            if (grid_data && grid_data->getDataGridTable())
-                grid_data->getDataGridTable()->setStatement(nullptr);
+            if (grid_data)
+            {
+                if (DataGridTable* tb = grid_data->getDataGridTable())
+                    tb->setStatement(nullptr);
+                grid_data->ClearGrid();
+            }
             if (statementM != 0)
             {
                 statementM->close();
@@ -5080,7 +5099,12 @@ void ExecuteSqlFrame::OnGridRowCountChanged(wxCommandEvent& event)
 {
     wxString s;
     long rowsFetched = event.GetExtraLong();
-    s.Printf(_("%ld row(s) fetched"), rowsFetched);
+    bool bgFetching = grid_data && grid_data->getDataGridTable()
+        && grid_data->getDataGridTable()->isBackgroundFetching();
+    if (bgFetching)
+        s.Printf(_("%ld row(s) fetched (fetching...)"), rowsFetched);
+    else
+        s.Printf(_("%ld row(s) fetched"), rowsFetched);
     statusbar_1->SetStatusText(s, 1);
     updateFilterCountLabel();
 
@@ -5140,6 +5164,9 @@ void ExecuteSqlFrame::OnGridLabelLeftDClick(wxGridEvent& event)
         }
         return;
     }
+    if (!statementM || !databaseM)
+        return;
+
     SelectStatement sstm(wxString(statementM->getSql().c_str(),
         *databaseM->getCharsetConverter()));
 

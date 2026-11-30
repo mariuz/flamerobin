@@ -51,7 +51,11 @@
 #include "metadata/table.h"
 
 DataGrid::DataGrid(wxWindow* parent, wxWindowID id)
-    : wxGrid(parent, id), timerM(this, TIMER_ID), calculateSumM(true)
+    : wxGrid(parent, id),
+      timerM(this, TIMER_ID),
+      fetchPollTimerM(this, FETCH_TIMER_ID),
+      calculateSumM(true),
+      idleConnectedM(false)
 {
     // this is necessary for wxWidgets 3.0, otherwise grid will be as wide
     // as the sum of column widths
@@ -76,6 +80,42 @@ DataGrid::DataGrid(wxWindow* parent, wxWindowID id)
 
 DataGrid::~DataGrid()
 {
+    onTableCleared();
+}
+
+void DataGrid::enableIdleFetch()
+{
+    if (!idleConnectedM)
+    {
+        Connect(wxID_ANY, wxEVT_IDLE, wxIdleEventHandler(DataGrid::OnIdle));
+        idleConnectedM = true;
+    }
+}
+
+void DataGrid::disableIdleFetch()
+{
+    if (idleConnectedM)
+    {
+        Disconnect(wxID_ANY, wxEVT_IDLE, wxIdleEventHandler(DataGrid::OnIdle));
+        idleConnectedM = false;
+    }
+}
+
+void DataGrid::onTableCleared()
+{
+    timerM.Stop();
+    fetchPollTimerM.Stop();
+    disableIdleFetch();
+}
+
+void DataGrid::notifyRowCountChanged()
+{
+    DataGridTable* table = getDataGridTable();
+    if (!table)
+        return;
+    wxCommandEvent evt(wxEVT_FRDG_ROWCOUNT_CHANGED, GetId());
+    evt.SetExtraLong(table->getTotalRowCount());
+    wxPostEvent(this, evt);
 }
 
 void DataGrid::copyToClipboard(const wxString cbText)
@@ -128,11 +168,13 @@ void DataGrid::extendSelection(int direction)
     }
 }
 
-void DataGrid::fetchData(bool readonly)
+void DataGrid::fetchData(bool readonly, bool startAsyncFetch)
 {
     DataGridTable* table = getDataGridTable();
     if (!table)
         return;
+
+    onTableCleared();
 
     wxBusyCursor bc;
     BeginBatch();
@@ -179,11 +221,12 @@ void DataGrid::fetchData(bool readonly)
 
     // event handler is only needed if not all rows have already been
     // fetched
-    if (table->canFetchMoreRows())
+    if (startAsyncFetch && table->canFetchMoreRows())
     {
         if (table->getFetchAllRows())
-            table->startBackgroundFetch();
-        Connect(wxID_ANY, wxEVT_IDLE, wxIdleEventHandler(DataGrid::OnIdle));
+            fetchAll();
+        else
+            enableIdleFetch();
     }
 
     Layout();
@@ -1184,18 +1227,33 @@ void DataGrid::fetchAll()
     if (table)
     {
         table->setFetchAllRecords(true);
-        table->startBackgroundFetch();
-        Connect(wxID_ANY, wxEVT_IDLE, wxIdleEventHandler(DataGrid::OnIdle));
+        if (!table->isBackgroundFetching() && table->canFetchMoreRows())
+            table->startBackgroundFetch();
+        if (table->isBackgroundFetching())
+        {
+            fetchPollTimerM.Start(100);
+            enableIdleFetch();
+            notifyRowCountChanged();
+        }
+        else
+        {
+            table->processPendingBatches();
+            disableIdleFetch();
+            notifyRowCountChanged();
+        }
     }
 }
 
 void DataGrid::cancelFetchAll()
 {
+    fetchPollTimerM.Stop();
+    disableIdleFetch();
     DataGridTable* table = getDataGridTable();
     if (table)
     {
         table->setFetchAllRecords(false);
         table->stopBackgroundFetch();
+        notifyRowCountChanged();
     }
 }
 
@@ -1347,6 +1405,7 @@ BEGIN_EVENT_TABLE(DataGrid, wxGrid)
     //  EVT_GRID_EDITOR_HIDDEN( DataGrid::OnEditorHidden )
     EVT_KEY_DOWN(DataGrid::OnKeyDown)
     EVT_TIMER(DataGrid::TIMER_ID, DataGrid::OnTimer)
+    EVT_TIMER(DataGrid::FETCH_TIMER_ID, DataGrid::OnFetchPollTimer)
     EVT_SCROLLWIN(DataGrid::OnScrollWin)
 #ifdef __WXGTK__
     EVT_MOUSEWHEEL(DataGrid::OnMouseWheel)
@@ -1564,6 +1623,33 @@ void DataGrid::OnGridSelectCell(wxGridEvent& event)
     event.Skip();
 }*/
 
+void DataGrid::OnFetchPollTimer(wxTimerEvent& WXUNUSED(event))
+{
+    DataGridTable* table = getDataGridTable();
+    if (!table)
+    {
+        fetchPollTimerM.Stop();
+        disableIdleFetch();
+        return;
+    }
+
+    table->processPendingBatches();
+    if (!table->isBackgroundFetching())
+    {
+        fetchPollTimerM.Stop();
+        if (config().get("gridShowMultilineText", false))
+            AutoSizeRows(false);
+        AdjustScrollbars();
+        if (!table->canFetchMoreRows())
+            disableIdleFetch();
+        notifyRowCountChanged();
+    }
+    else
+    {
+        AdjustScrollbars();
+    }
+}
+
 void DataGrid::OnBatchReady(wxCommandEvent& WXUNUSED(event))
 {
     DataGridTable* table = getDataGridTable();
@@ -1580,10 +1666,20 @@ void DataGrid::OnFetchDone(wxCommandEvent& WXUNUSED(event))
     if (table)
     {
         table->processPendingBatches();
-        if (config().get("gridShowMultilineText", false))
-            AutoSizeRows(false);
-        AdjustScrollbars();
-        Disconnect(wxID_ANY, wxEVT_IDLE);
+        if (!table->isBackgroundFetching())
+        {
+            fetchPollTimerM.Stop();
+            if (config().get("gridShowMultilineText", false))
+                AutoSizeRows(false);
+            AdjustScrollbars();
+            if (!table->canFetchMoreRows())
+                disableIdleFetch();
+            notifyRowCountChanged();
+        }
+        else
+        {
+            AdjustScrollbars();
+        }
     }
 }
 
@@ -1638,7 +1734,8 @@ void DataGrid::OnIdle(wxIdleEvent& event)
     DataGridTable* table = getDataGridTable();
     if (!table)
     {
-        Disconnect(wxID_ANY, wxEVT_IDLE);
+        fetchPollTimerM.Stop();
+        disableIdleFetch();
         return;
     }
 
@@ -1649,15 +1746,22 @@ void DataGrid::OnIdle(wxIdleEvent& event)
         return;
     }
 
+    if (table->hasPendingBatches())
+    {
+        table->processPendingBatches();
+        AdjustScrollbars();
+    }
+
     if (!table->canFetchMoreRows())
     {
-        Disconnect(wxID_ANY, wxEVT_IDLE);
+        fetchPollTimerM.Stop();
+        disableIdleFetch();
         return;
     }
 
     if (table->getFetchAllRows())
     {
-        table->startBackgroundFetch();
+        fetchAll();
         return;
     }
 
@@ -1711,13 +1815,17 @@ void DataGrid::OnKeyDown(wxKeyEvent& event)
     if (isEnd && event.ControlDown())
     {
         DataGridTable* table = getDataGridTable();
-        if (table && (table->canFetchMoreRows() || table->isBackgroundFetching()))
+        if (table && (table->canFetchMoreRows() || table->isBackgroundFetching()
+            || table->hasPendingBatches()))
         {
             wxBusyCursor bc;
+            fetchPollTimerM.Stop();
             table->fetchAllSynchronous();
+            disableIdleFetch();
             if (config().get("gridShowMultilineText", false))
                 AutoSizeRows(false);
             AdjustScrollbars();
+            notifyRowCountChanged();
         }
     }
 

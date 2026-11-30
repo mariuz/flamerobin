@@ -2278,7 +2278,7 @@ bool DataGridRows::canRemoveRow(size_t row)
     if (row >= buffersM.size())
         return false;
     
-    if (statementDALM->getType() == fr::StatementType::Unknown)
+    if (!statementDALM || statementDALM->getType() == fr::StatementType::Unknown)
         return false;
 
     if (!buffersM[row]->isDeletableIsSet())
@@ -2433,7 +2433,8 @@ void checkColumnsPresent(const Database* database,
 void DataGridRows::getColumnInfo(Database *db, unsigned col, bool& readOnly,
     bool& nullable)
 {
-    if (readOnlyM) // read-only transaction
+    nullable = true;
+    if (readOnlyM || !statementDALM || !db || !databaseM) // read-only transaction
     {
         readOnly = true;
         return;
@@ -2540,7 +2541,8 @@ bool DataGridRows::initialize(fr::IStatementPtr statement)
     // and string array length when all fields contain data
     for (unsigned col = 1; col <= colCount; ++col)
     {
-        bool readOnly, nullable;
+        bool readOnly = true;
+        bool nullable = true;
         getColumnInfo(databaseM, col, readOnly, nullable);
 
         wxString colName(wxString(statement->getColumnAlias(col - 1).c_str(),
@@ -2700,6 +2702,8 @@ bool DataGridRows::isFieldReadonly(unsigned row, unsigned col)
     // need to check anything else
     if (!buffersM[row]->isInserted())
         return false;
+    if (!statementDALM)
+        return true;
 
     wxString table = std2wxIdentifier(statementDALM->getColumnTable(col),
         databaseM->getCharsetConverter());
@@ -2929,6 +2933,8 @@ fr::IBlobPtr DataGridRows::getBlob(unsigned row, unsigned col, bool validateBlob
 // Finally the BLOB will be set with setBlob(...)
 DataGridRowsBlob DataGridRows::setBlobPrepare(unsigned row, unsigned col)
 {
+    if (!statementDALM)
+        throw FRError(_("Statement is not active."));
     wxString tn = std2wxIdentifier(statementDALM->getColumnTable(col),
         databaseM->getCharsetConverter());
     wxString cn = std2wxIdentifier(statementDALM->getColumnName(col),
@@ -3037,6 +3043,8 @@ void DataGridRows::importBlobFile(const wxString& filename, unsigned row,
 wxString DataGridRows::setFieldValue(unsigned row, unsigned col,
     const wxString& value, bool setNull)
 {
+    if (!statementDALM)
+        throw FRError(_("Statement is not active."));
     wxString localValue = value;
 
     fr::ColumnType t = statementDALM->getColumnType(col);

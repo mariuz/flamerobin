@@ -156,7 +156,7 @@ void FbCppDatabase::connect()
     if (!roleM.empty())
         options.setRole(roleM);
 
-    auto newAttachment = std::make_shared<fbcpp::Attachment>(getOwnClient(), connStrM, options);
+    auto newAttachment = std::make_shared<fbcpp::AttachmentExt>(getOwnClient(), connStrM, options);
     {
         std::lock_guard<std::mutex> cancelLk(cancelHandleMutexM);
         attachmentM = std::move(newAttachment);
@@ -169,7 +169,7 @@ void FbCppDatabase::disconnect()
 {
     std::lock_guard<std::recursive_mutex> lock(attachmentMutexM);
     attachmentGenerationM.fetch_add(1, std::memory_order_release);
-    std::shared_ptr<fbcpp::Attachment> oldAttachment;
+    std::shared_ptr<fbcpp::AttachmentExt> oldAttachment;
     {
         std::lock_guard<std::mutex> cancelLk(cancelHandleMutexM);
         oldAttachment = std::move(attachmentM);
@@ -210,7 +210,7 @@ void FbCppDatabase::create(int pagesize, int dialect, const std::string& owner,
     options.setCreateDatabase(true);
     options.setDpb(buildDpb(true, pagesize, owner, initialUser));
 
-    auto newAttachment = std::make_shared<fbcpp::Attachment>(getOwnClient(), connStrM, options);
+    auto newAttachment = std::make_shared<fbcpp::AttachmentExt>(getOwnClient(), connStrM, options);
     {
         std::lock_guard<std::mutex> cancelLk(cancelHandleMutexM);
         attachmentM = std::move(newAttachment);
@@ -223,7 +223,7 @@ void FbCppDatabase::drop()
 {
     std::lock_guard<std::recursive_mutex> lock(attachmentMutexM);
     attachmentGenerationM.fetch_add(1, std::memory_order_release);
-    std::shared_ptr<fbcpp::Attachment> oldAttachment;
+    std::shared_ptr<fbcpp::AttachmentExt> oldAttachment;
     {
         std::lock_guard<std::mutex> cancelLk(cancelHandleMutexM);
         oldAttachment = std::move(attachmentM);
@@ -236,7 +236,8 @@ void FbCppDatabase::drop()
 
 int FbCppDatabase::getDialect()
 {
-    if (!attachmentM)
+    std::lock_guard<std::recursive_mutex> lock(attachmentMutexM);
+    if (!attachmentM || !attachmentM->isValid())
         return 3;
 
     auto& client = attachmentM->getClient();
@@ -283,7 +284,8 @@ std::string FbCppDatabase::getRole()
 void FbCppDatabase::getConnectedUsers(std::vector<std::string>& users)
 {
     users.clear();
-    if (!attachmentM)
+    std::lock_guard<std::recursive_mutex> lock(attachmentMutexM);
+    if (!attachmentM || !attachmentM->isValid())
         return;
 
     try
@@ -323,7 +325,8 @@ void FbCppDatabase::getConnectedUsers(std::vector<std::string>& users)
 
 std::string FbCppDatabase::getEngineVersion()
 {
-    if (!attachmentM)
+    std::lock_guard<std::recursive_mutex> lock(attachmentMutexM);
+    if (!attachmentM || !attachmentM->isValid())
         return "";
 
     auto& client = attachmentM->getClient();
@@ -457,7 +460,8 @@ std::string FbCppDatabase::getTimezoneName(int timezoneId)
 
 void FbCppDatabase::getInfo(DatabaseInfoData* data)
 {
-    if (!data || !attachmentM)
+    std::lock_guard<std::recursive_mutex> lock(attachmentMutexM);
+    if (!data || !attachmentM || !attachmentM->isValid())
         return;
 
     *data = {};
@@ -564,7 +568,8 @@ void FbCppDatabase::getStatistics(int* fetch, int* mark, int* read, int* write, 
     if (write) *write = 0;
     if (mem) *mem = 0;
 
-    if (!attachmentM)
+    std::lock_guard<std::recursive_mutex> lock(attachmentMutexM);
+    if (!attachmentM || !attachmentM->isValid())
         return;
 
     auto& client = attachmentM->getClient();
@@ -613,7 +618,8 @@ void FbCppDatabase::getCounts(int* ins, int* upd, int* del, int* ridx, int* rseq
     if (ridx) *ridx = 0;
     if (rseq) *rseq = 0;
 
-    if (!attachmentM)
+    std::lock_guard<std::recursive_mutex> lock(attachmentMutexM);
+    if (!attachmentM || !attachmentM->isValid())
         return;
 
     auto& client = attachmentM->getClient();
@@ -661,7 +667,8 @@ void FbCppDatabase::getDetailedCounts(std::map<int, CountInfo>& counts)
 {
     counts.clear();
 
-    if (!attachmentM)
+    std::lock_guard<std::recursive_mutex> lock(attachmentMutexM);
+    if (!attachmentM || !attachmentM->isValid())
         return;
 
     auto& client = attachmentM->getClient();
@@ -709,7 +716,8 @@ void FbCppDatabase::getDetailedCounts(std::map<int, CountInfo>& counts)
 void FbCppDatabase::getCompiledStatementInfo(std::vector<CompiledStatementInfo>& statements)
 {
     statements.clear();
-    if (!attachmentM)
+    std::lock_guard<std::recursive_mutex> lock(attachmentMutexM);
+    if (!attachmentM || !attachmentM->isValid())
         return;
 
     try
@@ -743,7 +751,8 @@ void FbCppDatabase::getCompiledStatementInfo(std::vector<CompiledStatementInfo>&
 void FbCppDatabase::getMemoryUsageInfo(std::vector<MemoryUsageInfo>& memoryUsage)
 {
     memoryUsage.clear();
-    if (!attachmentM)
+    std::lock_guard<std::recursive_mutex> lock(attachmentMutexM);
+    if (!attachmentM || !attachmentM->isValid())
         return;
 
     try
@@ -778,7 +787,8 @@ void FbCppDatabase::getMemoryUsageInfo(std::vector<MemoryUsageInfo>& memoryUsage
 void FbCppDatabase::getMemoryPoolInfo(std::vector<MemoryPoolInfo>& memoryPools)
 {
     memoryPools.clear();
-    if (!attachmentM)
+    std::lock_guard<std::recursive_mutex> lock(attachmentMutexM);
+    if (!attachmentM || !attachmentM->isValid())
         return;
 
     try
@@ -812,7 +822,8 @@ void FbCppDatabase::getMemoryPoolInfo(std::vector<MemoryPoolInfo>& memoryPools)
 void FbCppDatabase::getConnectionPoolInfo(std::vector<ConnectionPoolInfo>& connPools)
 {
     connPools.clear();
-    if (!attachmentM)
+    std::lock_guard<std::recursive_mutex> lock(attachmentMutexM);
+    if (!attachmentM || !attachmentM->isValid())
         return;
 
     try

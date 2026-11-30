@@ -25,6 +25,7 @@
 #define FR_FBCPP_DATABASE_H
 
 #include "engine/db/IDatabase.h"
+#include "engine/db/fbcpp/FbCppExtensions.h"
 #include <fb-cpp/fb-cpp.h>
 #include <atomic>
 #include <cstdint>
@@ -130,7 +131,7 @@ private:
     mutable std::recursive_mutex attachmentMutexM;
     mutable std::mutex cancelHandleMutexM;
     std::atomic<uint64_t> attachmentGenerationM{0};
-    std::shared_ptr<fbcpp::Attachment> attachmentM;
+    std::shared_ptr<fbcpp::AttachmentExt> attachmentM;
     std::string connStrM;
     std::string userM;
     std::string passwordM;

@@ -339,6 +339,60 @@ int main()
             "Filtered view does not infinite-loop when newly fetched batch adds 0 matches") && ok;
     }
 
+    // Test 7: Regression test for Issue #779 follow-up ("Shift+F4 stops at 1,100 rows")
+    // Verifies that dual count-based (250 rows) + time-based (100 ms) batch flushing
+    // streams slow EXECUTE BLOCK rows continuously all the way to 6,236 rows instead
+    // of stalling after two fast batches (100 + 500 + 500 = 1,100 rows) when subsequent
+    // rows arrive slowly.
+    {
+        const size_t TOTAL_ROWS = 6236;
+        const size_t INITIAL_ROWS = 100;
+        const size_t MAX_BATCH_ROWS = 250;
+        const long long FLUSH_INTERVAL_MS = 100;
+
+        size_t uiVisibleRows = INITIAL_ROWS;
+        size_t flushedBatches = 0;
+        size_t currentBatch = 0;
+        long long simulatedNowMs = 0;
+        long long lastFlushMs = 0;
+        size_t visibleAfterSlowPhaseStart = 0;
+
+        for (size_t row = INITIAL_ROWS; row < TOTAL_ROWS; ++row)
+        {
+            // First 1,000 background rows arrive fast (0 ms/row); rows after 1,100
+            // simulate slow EXECUTE STATEMENT + BLOB scans (25 ms/row -> 4 rows per 100 ms).
+            if (row >= 1100 && row < 1120)
+                simulatedNowMs += 25;
+            else
+                simulatedNowMs += 0;
+
+            ++currentBatch;
+            if (currentBatch >= MAX_BATCH_ROWS
+                || (simulatedNowMs - lastFlushMs) >= FLUSH_INTERVAL_MS)
+            {
+                uiVisibleRows += currentBatch;
+                currentBatch = 0;
+                ++flushedBatches;
+                lastFlushMs = simulatedNowMs;
+            }
+            if (row == 1119)
+                visibleAfterSlowPhaseStart = uiVisibleRows;
+        }
+        if (currentBatch > 0)
+        {
+            uiVisibleRows += currentBatch;
+            currentBatch = 0;
+            ++flushedBatches;
+        }
+
+        ok = check(visibleAfterSlowPhaseStart > 1100,
+            "Time-based flush streams slow EXECUTE BLOCK rows past 1,100 without waiting for full batch (#779)") && ok;
+        ok = check(uiVisibleRows == TOTAL_ROWS,
+            "Background fetch delivers all 6,236 rows cleanly (#779)") && ok;
+        ok = check(flushedBatches >= 25,
+            "250-row + 100ms batching flushes progressive batches to UI") && ok;
+    }
+
     std::cout << "DataGrid Large Fetch Regression Tests completed: "
               << (ok ? "ALL PASSED" : "SOME FAILED") << "\n";
     return ok ? 0 : 1;

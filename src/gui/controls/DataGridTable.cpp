@@ -31,13 +31,18 @@
 #endif
 
 #include <wx/grid.h>
+#if wxUSE_ACCESSIBILITY
+#include <wx/access.h>
+#endif
 
 #include <algorithm>
+#include <chrono>
 #include <set>
 
 #include "config/Config.h"
 #include "core/FRError.h"
 #include "core/StringUtils.h"
+#include "gui/controls/DataGrid.h"
 #include "gui/controls/DataGridRowBuffer.h"
 #include "gui/controls/DataGridRows.h"
 #include "gui/controls/DataGridTable.h"
@@ -92,6 +97,16 @@ bool DataGridTable::canFetchMoreRows()
     return !allRowsFetchedM && getStatementColCount() > 0;
 }
 
+void DataGridTable::SetView(wxGrid* grid)
+{
+    if (GetView() != grid)
+    {
+        stopBackgroundFilter();
+        stopBackgroundFetch();
+    }
+    wxGridTableBase::SetView(grid);
+}
+
 void DataGridTable::Clear()
 {
     stopBackgroundFilter();
@@ -110,50 +125,87 @@ void DataGridTable::Clear()
     prefetchTrackerM.reset();
     originalColLabelsM.clear();
 
-    unsigned oldCols = rowsM.getRowFieldCount();
+    wxGrid* view = GetView();
+    if (view)
+    {
+        if (view->IsCellEditControlEnabled())
+        {
+            view->HideCellEditControl();
+            view->DisableCellEditControl();
+        }
+        view->ClearSelection();
+        if (view->GetNumberRows() > 0 && view->GetNumberCols() > 0
+            && (view->GetGridCursorRow() > 0 || view->GetGridCursorCol() > 0))
+        {
+            view->SetGridCursor(0, 0);
+        }
+        if (DataGrid* dg = dynamic_cast<DataGrid*>(view))
+            dg->onTableCleared();
+    }
+
+    int currentGridRows = view ? view->GetNumberRows() : 0;
+    unsigned oldCols = view ? static_cast<unsigned>(std::max(0, view->GetNumberCols()))
+                            : rowsM.getRowFieldCount();
     rowMappingM.clear();
     rowsM.clear();
 
-    if (GetView())
+    if (view)
     {
-        int currentGridRows = GetView()->GetNumberRows();
         if (currentGridRows > 0)
         {
             wxGridTableMessage rowMsg(this, wxGRIDTABLE_NOTIFY_ROWS_DELETED,
                 0, currentGridRows);
-            GetView()->ProcessTableMessage(rowMsg);
+            view->ProcessTableMessage(rowMsg);
         }
         if (oldCols > 0)
         {
             wxGridTableMessage colMsg(this, wxGRIDTABLE_NOTIFY_COLS_DELETED,
                 0, oldCols);
-            GetView()->ProcessTableMessage(colMsg);
+            view->ProcessTableMessage(colMsg);
         }
+#if wxUSE_ACCESSIBILITY
+        wxAccessible::NotifyEvent(wxACC_EVENT_OBJECT_FOCUS, view,
+            wxOBJID_CLIENT, wxACC_SELF);
+#endif
     }
 }
 
 void DataGridTable::startBackgroundFetch()
 {
     stopBackgroundFetch();
-    if (!canFetchMoreRows())
+    if (!canFetchMoreRows() || !statementDALM)
         return;
+
+    GridCellFormats::get().warmCache();
+
+    wxGrid* view = GetView();
+    const int viewId = view ? view->GetId() : wxID_ANY;
+    const uint64_t generation = fetchGenerationM.fetch_add(1, std::memory_order_acq_rel) + 1;
+    fr::IStatementPtr stmt = statementDALM;
 
     cancelFetchM = false;
     fetchThreadRunningM = true;
-    backgroundFetchThreadM = std::thread([this]() {
-        backgroundFetchWorker();
-    });
+    backgroundFetchThreadM = std::thread(
+        &DataGridTable::backgroundFetchWorker, this,
+        generation, static_cast<wxEvtHandler*>(view), viewId, std::move(stmt));
 }
 
 void DataGridTable::stopBackgroundFetch()
 {
     cancelFetchM = true;
+    fetchGenerationM.fetch_add(1, std::memory_order_acq_rel);
     if (backgroundFetchThreadM.joinable())
     {
         backgroundFetchThreadM.join();
     }
     fetchThreadRunningM = false;
     processPendingBatches();
+}
+
+bool DataGridTable::hasPendingBatches()
+{
+    std::lock_guard<std::mutex> lock(pendingBatchesMutexM);
+    return !pendingBatchesM.empty();
 }
 
 unsigned DataGridTable::processPendingBatches()
@@ -195,54 +247,75 @@ unsigned DataGridTable::processPendingBatches()
     return totalNew;
 }
 
-void DataGridTable::backgroundFetchWorker()
+void DataGridTable::backgroundFetchWorker(uint64_t generation,
+    wxEvtHandler* view, int viewId, fr::IStatementPtr statement)
 {
-    std::vector<DataGridRowBuffer*> batch;
-    batch.reserve(500);
-    bool eof = false;
+    constexpr size_t kMaxBatchRows = 250;
+    constexpr auto kFlushInterval = std::chrono::milliseconds(100);
 
-    while (!cancelFetchM && statementDALM)
+    std::vector<DataGridRowBuffer*> batch;
+    batch.reserve(kMaxBatchRows);
+    bool eof = false;
+    auto lastFlush = std::chrono::steady_clock::now();
+
+    while (!cancelFetchM.load(std::memory_order_acquire) && statement)
     {
         bool hasRow = false;
         try
         {
-            hasRow = statementDALM->fetch();
+            hasRow = statement->fetch();
+        }
+        catch (const std::exception& e)
+        {
+            wxLogDebug("DataGridTable::backgroundFetchWorker() fetch error: %s", e.what());
+            hasRow = false;
         }
         catch (...)
         {
+            wxLogDebug("DataGridTable::backgroundFetchWorker() unknown fetch error");
             hasRow = false;
         }
 
         if (!hasRow)
         {
-            eof = true;
+            if (!cancelFetchM.load(std::memory_order_acquire))
+                eof = true;
             break;
         }
 
         try
         {
-            DataGridRowBuffer* buf = rowsM.fetchRowBuffer(statementDALM);
+            DataGridRowBuffer* buf = rowsM.fetchRowBuffer(statement);
             batch.push_back(buf);
+        }
+        catch (const std::exception& e)
+        {
+            wxLogDebug("DataGridTable::backgroundFetchWorker() row buffer error: %s", e.what());
+            eof = true;
+            break;
         }
         catch (...)
         {
+            wxLogDebug("DataGridTable::backgroundFetchWorker() unknown row buffer error");
             eof = true;
             break;
         }
 
-        if (batch.size() >= 500)
+        const auto now = std::chrono::steady_clock::now();
+        if (batch.size() >= kMaxBatchRows || (now - lastFlush) >= kFlushInterval)
         {
             {
                 std::lock_guard<std::mutex> lock(pendingBatchesMutexM);
                 pendingBatchesM.push_back(std::move(batch));
             }
             batch.clear();
-            batch.reserve(500);
+            batch.reserve(kMaxBatchRows);
+            lastFlush = now;
 
-            if (GetView())
+            if (view)
             {
-                wxCommandEvent evt(wxEVT_FRDG_BATCH_READY, GetView()->GetId());
-                wxPostEvent(GetView(), evt);
+                wxQueueEvent(view,
+                    new wxCommandEvent(wxEVT_FRDG_BATCH_READY, viewId));
             }
         }
     }
@@ -259,10 +332,11 @@ void DataGridTable::backgroundFetchWorker()
 
     fetchThreadRunningM = false;
 
-    if (GetView())
+    if (view)
     {
-        wxCommandEvent evt(wxEVT_FRDG_FETCH_DONE, GetView()->GetId());
-        wxPostEvent(GetView(), evt);
+        auto* evt = new wxCommandEvent(wxEVT_FRDG_FETCH_DONE, viewId);
+        evt->SetExtraLong(static_cast<long>(generation));
+        wxQueueEvent(view, evt);
     }
 }
 
@@ -734,6 +808,8 @@ void DataGridTable::initialFetch(bool readonly)
 {
     wxLogDebug("DataGridTable::initialFetch() starting.");
     Clear();
+    if (!statementDALM)
+        return;
     allRowsFetchedM = false;
     readOnlyM = readonly;
     canInsertRowsIsSetM = false;
@@ -1296,8 +1372,8 @@ void DataGridTable::startFilterRowsAsync(const wxString& filterText)
 
             if (view)
             {
-                wxCommandEvent evt(wxEVT_FRDG_FILTER_DONE, viewId);
-                wxPostEvent(view, evt);
+                wxQueueEvent(view,
+                    new wxCommandEvent(wxEVT_FRDG_FILTER_DONE, viewId));
             }
         });
 }

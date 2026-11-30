@@ -41,12 +41,16 @@ class DataGrid: public wxGrid
 {
 private:
     wxTimer timerM;
-    enum { TIMER_ID = 3333 };
+    wxTimer fetchPollTimerM;
+    enum { TIMER_ID = 3333, FETCH_TIMER_ID = 3334 };
     bool calculateSumM;
+    bool idleConnectedM = false;
 
     void copyToClipboard(const wxString cbText);
+    void disableIdleFetch();
     void extendSelection(int direction);
     void notifyIfUnfetchedData();
+    void notifyRowCountChanged();
     void showPopupMenu(wxPoint cursorPos);
     void updatePrefetchFromViewport();
     void updateRowHeights();
@@ -55,7 +59,9 @@ public:
     ~DataGrid();
 
     DataGridTable* getDataGridTable();
-    void fetchData(bool readonly);
+    void fetchData(bool readonly, bool startAsyncFetch = true);
+    void enableIdleFetch();
+    void onTableCleared();
 private:
     void OnContextMenu(wxContextMenuEvent& event);
     void OnGridCellLeftDClick(wxGridEvent& event);
@@ -72,6 +78,7 @@ private:
     void OnEditorCreated(wxGridEditorCreatedEvent& event);
     void OnEditorKeyDown(wxKeyEvent& event);
     void OnTimer(wxTimerEvent& event);
+    void OnFetchPollTimer(wxTimerEvent& event);
     void OnBatchReady(wxCommandEvent& event);
     void OnFetchDone(wxCommandEvent& event);
     void OnFilterDone(wxCommandEvent& event);

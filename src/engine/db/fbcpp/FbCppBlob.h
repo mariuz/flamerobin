@@ -25,6 +25,7 @@
 #define FR_FBCPP_BLOB_H
 
 #include "engine/db/IBlob.h"
+#include "engine/db/fbcpp/FbCppExtensions.h"
 #include <fb-cpp/fb-cpp.h>
 #include <cstdint>
 #include <memory>
@@ -71,7 +72,7 @@ private:
     std::shared_ptr<fbcpp::Transaction> transactionSnapshotM;
     uint64_t txGenerationM = 0;
     fbcpp::BlobId blobIdM;
-    std::optional<fbcpp::Blob> blobM;
+    std::optional<fbcpp::BlobExt> blobM;
 };
 
 } // namespace fr

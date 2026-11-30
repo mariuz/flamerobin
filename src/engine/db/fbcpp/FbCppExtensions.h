@@ -25,11 +25,81 @@
 #define FR_FBCPP_EXTENSIONS_H
 
 #include <fb-cpp/fb-cpp.h>
+#include <fb-cpp/Attachment.h>
+#include <fb-cpp/Blob.h>
 #include <fb-cpp/Statement.h>
 #include <fb-cpp/Transaction.h>
 
 namespace fbcpp
 {
+
+namespace detail
+{
+
+// Terminal Firebird OO API methods (IBlob::close/cancel, IResultSet::close,
+// IStatement::free, ITransaction::commit/rollback,
+// IAttachment::detach/dropDatabase) consume the caller's reference count via
+// Why::YHelper::destroy2(DF_RELEASE) when they succeed without errors, while
+// FbRef::reset() / ~FbRef() also calls release(). Taking an extra reference
+// around the terminal call prevents double-release use-after-free (#779).
+template <typename H, typename Fn>
+void closeAndResetFbRef(FbRef<H>& ref, Fn&& closeFn)
+{
+    if (!ref)
+        return;
+
+    H* raw = ref.get();
+    raw->addRef();
+    try
+    {
+        closeFn(raw);
+    }
+    catch (...)
+    {
+        raw->release();
+        throw;
+    }
+    ref.reset();
+}
+
+} // namespace detail
+
+class AttachmentExt : public Attachment
+{
+public:
+    using Attachment::Attachment;
+
+    AttachmentExt(AttachmentExt&&) noexcept = default;
+    AttachmentExt& operator=(AttachmentExt&& o) noexcept;
+
+    AttachmentExt(const AttachmentExt&) = delete;
+    AttachmentExt& operator=(const AttachmentExt&) = delete;
+
+    ~AttachmentExt() noexcept;
+
+    void disconnect();
+    void dropDatabase();
+
+private:
+    void disconnectOrDropSafe(bool drop);
+};
+
+class BlobExt : public Blob
+{
+public:
+    using Blob::Blob;
+
+    BlobExt(BlobExt&&) noexcept = default;
+    BlobExt& operator=(BlobExt&&) = delete;
+
+    BlobExt(const BlobExt&) = delete;
+    BlobExt& operator=(const BlobExt&) = delete;
+
+    ~BlobExt() noexcept;
+
+    void cancel();
+    void close();
+};
 
 class StatementExt : public Statement
 {
@@ -37,7 +107,20 @@ public:
     StatementExt(Attachment& attachment, Transaction& transaction, std::string_view sql,
         const StatementOptions& options = {});
 
+    StatementExt(StatementExt&&) noexcept = default;
+    StatementExt& operator=(StatementExt&& o) noexcept;
+
+    StatementExt(const StatementExt&) = delete;
+    StatementExt& operator=(const StatementExt&) = delete;
+
+    ~StatementExt() noexcept;
+
+    void free();
     void closeCursor();
+    bool execute(Transaction& transaction);
+
+private:
+    Transaction* cursorTransactionM = nullptr;
 };
 
 class TransactionExt : public Transaction
@@ -45,7 +128,20 @@ class TransactionExt : public Transaction
 public:
     explicit TransactionExt(Client& client);
 
+    TransactionExt(TransactionExt&&) noexcept = default;
+    TransactionExt& operator=(TransactionExt&&) = delete;
+
+    TransactionExt(const TransactionExt&) = delete;
+    TransactionExt& operator=(const TransactionExt&) = delete;
+
+    ~TransactionExt() noexcept;
+
     void start(Attachment& attachment, const TransactionOptions& options = {});
+    void commit();
+    void rollback();
+
+private:
+    Attachment* attachmentM = nullptr;
 };
 
 } // namespace fbcpp

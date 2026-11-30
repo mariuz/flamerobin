@@ -241,20 +241,283 @@ StatementExt::StatementExt(Attachment& attachment, Transaction& transaction, std
     outRow = std::make_unique<Row>(attachment.getClient(), outDescriptors, std::span{outMessage});
 }
 
+void StatementExt::free()
+{
+    assert(isValid());
+
+    closeCursor();
+
+    if (!attachment || !attachment->isValid())
+    {
+        statementHandle.reset();
+        return;
+    }
+
+    detail::closeAndResetFbRef(statementHandle, [this](fb::IStatement* raw) {
+        raw->free(&statusWrapper);
+    });
+}
+
 void StatementExt::closeCursor()
 {
     assert(isValid());
 
     if (resultSetHandle)
     {
-        resultSetHandle->close(&statusWrapper);
-        resultSetHandle.reset();
+        const bool attValid = (attachment != nullptr && attachment->isValid());
+        const bool txValid = (cursorTransactionM == nullptr || cursorTransactionM->isValid());
+
+        if (!txValid)
+        {
+            // YTransaction::destroy(0) already detached this cursor without
+            // DF_RELEASE; drop both our extra guard ref and FbRef's ref
+            // directly without entering YEntry (which in Firebird's YResultSet
+            // retains a raw YAttachment* even after commit + disconnect).
+            resultSetHandle->release();
+            resultSetHandle.reset();
+        }
+        else if (!attValid)
+        {
+            // YAttachment::destroy(0) -> YStatement::destroy(0) already called
+            // cursor->destroy(DF_RELEASE), consuming the extra guard ref (2 -> 1).
+            resultSetHandle.reset();
+        }
+        else
+        {
+            // Both attachment and transaction are active: close() consumes the
+            // extra guard ref (2 -> 1) and reset() consumes FbRef's ref (1 -> 0).
+            try
+            {
+                resultSetHandle->close(&statusWrapper);
+            }
+            catch (...)
+            {
+                cursorTransactionM = nullptr;
+                resultSetHandle->release();
+                resultSetHandle.reset();
+                currentRow = false;
+                throw;
+            }
+            resultSetHandle.reset();
+        }
+        cursorTransactionM = nullptr;
     }
+
+    currentRow = false;
+}
+
+bool StatementExt::execute(Transaction& transaction)
+{
+    assert(isValid());
+    assert(transaction.isValid());
+
+    closeCursor();
+
+    const auto outMessageData = outMessage.data();
+
+    if (outMessageData)
+    {
+        for (const auto& descriptor : outDescriptors)
+            *reinterpret_cast<std::int16_t*>(&outMessageData[descriptor.nullOffset]) = FB_TRUE;
+    }
+
+    switch (type)
+    {
+        case StatementType::SELECT:
+        case StatementType::SELECT_FOR_UPDATE:
+            resultSetHandle.reset(statementHandle->openCursor(&statusWrapper, transaction.getHandle().get(),
+                inMetadata.get(), inMessage.data(), outMetadata.get(), cursorFlags));
+            if (resultSetHandle)
+            {
+                // Hold a guard reference so YStatement::destroy(0) on sudden
+                // attachment disconnect cannot delete YResultSet behind FbRef.
+                resultSetHandle->addRef();
+                cursorTransactionM = &transaction;
+            }
+            currentRow = resultSetHandle &&
+                resultSetHandle->fetchNext(&statusWrapper, outMessageData) == fb::IStatus::RESULT_OK;
+            return currentRow;
+
+        default:
+            statementHandle->execute(&statusWrapper, transaction.getHandle().get(), inMetadata.get(), inMessage.data(),
+                outMetadata.get(), outMessageData);
+            currentRow = !outDescriptors.empty();
+            return true;
+    }
+}
+
+StatementExt& StatementExt::operator=(StatementExt&& o) noexcept
+{
+    if (this != &o)
+    {
+        if (isValid())
+        {
+            try
+            {
+                free();
+            }
+            catch (...)
+            {
+                cursorTransactionM = nullptr;
+                resultSetHandle.reset();
+                statementHandle.reset();
+                currentRow = false;
+            }
+        }
+        cursorTransactionM = o.cursorTransactionM;
+        o.cursorTransactionM = nullptr;
+        Statement::operator=(std::move(o));
+    }
+    return *this;
+}
+
+StatementExt::~StatementExt() noexcept
+{
+    if (isValid())
+    {
+        try
+        {
+            free();
+        }
+        catch (...)
+        {
+            cursorTransactionM = nullptr;
+            resultSetHandle.reset();
+            statementHandle.reset();
+            currentRow = false;
+        }
+    }
+}
+
+AttachmentExt& AttachmentExt::operator=(AttachmentExt&& o) noexcept
+{
+    if (this != &o)
+    {
+        if (isValid())
+        {
+            try
+            {
+                disconnect();
+            }
+            catch (...)
+            {
+                handle.reset();
+            }
+        }
+        Attachment::operator=(std::move(o));
+    }
+    return *this;
+}
+
+AttachmentExt::~AttachmentExt() noexcept
+{
+    if (isValid())
+    {
+        try
+        {
+            disconnect();
+        }
+        catch (...)
+        {
+            handle.reset();
+        }
+    }
+}
+
+void AttachmentExt::disconnectOrDropSafe(bool drop)
+{
+    assert(isValid());
+
+    impl::StatusWrapper statusWrapper{*client};
+
+    detail::closeAndResetFbRef(handle, [&](fb::IAttachment* raw) {
+        if (drop)
+            raw->dropDatabase(&statusWrapper);
+        else
+            raw->detach(&statusWrapper);
+    });
+}
+
+void AttachmentExt::disconnect()
+{
+    disconnectOrDropSafe(false);
+}
+
+void AttachmentExt::dropDatabase()
+{
+    disconnectOrDropSafe(true);
+}
+
+BlobExt::~BlobExt() noexcept
+{
+    if (isValid())
+    {
+        try
+        {
+            close();
+        }
+        catch (...)
+        {
+            handle.reset();
+        }
+    }
+}
+
+void BlobExt::cancel()
+{
+    assert(isValid());
+
+    if (!attachment.isValid() || !transaction.isValid())
+    {
+        handle.reset();
+        return;
+    }
+
+    detail::closeAndResetFbRef(handle, [this](fb::IBlob* raw) {
+        raw->cancel(&statusWrapper);
+    });
+}
+
+void BlobExt::close()
+{
+    assert(isValid());
+
+    if (!attachment.isValid() || !transaction.isValid())
+    {
+        handle.reset();
+        return;
+    }
+
+    detail::closeAndResetFbRef(handle, [this](fb::IBlob* raw) {
+        raw->close(&statusWrapper);
+    });
 }
 
 TransactionExt::TransactionExt(Client& client)
     : Transaction(client)
 {
+}
+
+TransactionExt::~TransactionExt() noexcept
+{
+    if (isValid())
+    {
+        try
+        {
+            if (state == TransactionState::ACTIVE && (!attachmentM || attachmentM->isValid()))
+                rollback();
+            else
+            {
+                handle.reset();
+                state = TransactionState::ROLLED_BACK;
+            }
+        }
+        catch (...)
+        {
+            handle.reset();
+            state = TransactionState::ROLLED_BACK;
+        }
+    }
 }
 
 void TransactionExt::start(Attachment& attachment, const TransactionOptions& options)
@@ -269,7 +532,52 @@ void TransactionExt::start(Attachment& attachment, const TransactionOptions& opt
     const auto tpbBufferLen = tpbBuilder->getBufferLength(&statusWrapper);
 
     handle.reset(attachment.getHandle()->startTransaction(&statusWrapper, tpbBufferLen, tpbBuffer));
+    attachmentM = &attachment;
     state = TransactionState::ACTIVE;
+}
+
+void TransactionExt::commit()
+{
+    assert(isValid());
+    assert(state == TransactionState::ACTIVE || state == TransactionState::PREPARED);
+
+    if (attachmentM && !attachmentM->isValid())
+    {
+        handle.reset();
+        attachmentM = nullptr;
+        state = TransactionState::ROLLED_BACK;
+        throw FbCppException("Database attachment is no longer connected");
+    }
+
+    impl::StatusWrapper statusWrapper{client};
+
+    detail::closeAndResetFbRef(handle, [&](fb::ITransaction* raw) {
+        raw->commit(&statusWrapper);
+    });
+    attachmentM = nullptr;
+    state = TransactionState::COMMITTED;
+}
+
+void TransactionExt::rollback()
+{
+    assert(isValid());
+    assert(state == TransactionState::ACTIVE || state == TransactionState::PREPARED);
+
+    if (attachmentM && !attachmentM->isValid())
+    {
+        handle.reset();
+        attachmentM = nullptr;
+        state = TransactionState::ROLLED_BACK;
+        return;
+    }
+
+    impl::StatusWrapper statusWrapper{client};
+
+    detail::closeAndResetFbRef(handle, [&](fb::ITransaction* raw) {
+        raw->rollback(&statusWrapper);
+    });
+    attachmentM = nullptr;
+    state = TransactionState::ROLLED_BACK;
 }
 
 } // namespace fbcpp

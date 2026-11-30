@@ -82,10 +82,12 @@ private:
     std::thread backgroundFetchThreadM;
     std::atomic<bool> fetchThreadRunningM{false};
     std::atomic<bool> cancelFetchM{false};
+    std::atomic<uint64_t> fetchGenerationM{0};
     std::mutex pendingBatchesMutexM;
     std::vector<std::vector<DataGridRowBuffer*>> pendingBatchesM;
 
-    void backgroundFetchWorker();
+    void backgroundFetchWorker(uint64_t generation, wxEvtHandler* view,
+        int viewId, fr::IStatementPtr statement);
 
     int getStatementColCount();
     bool isValidCellPos(int row, int col);
@@ -147,6 +149,7 @@ public:
     void startBackgroundFetch();
     void stopBackgroundFetch();
     bool isBackgroundFetching() const { return fetchThreadRunningM.load(); }
+    bool hasPendingBatches();
     unsigned processPendingBatches();
 
     void addRow(DataGridRowBuffer *buffer, const wxString& sql);
@@ -178,6 +181,7 @@ public:
     void setNullFlag(bool isNull);
 
     // methods of wxGridTableBase
+    virtual void SetView(wxGrid* grid);
     virtual void Clear();
     virtual wxGridCellAttr* GetAttr(int row, int col,
         wxGridCellAttr::wxAttrKind kind);

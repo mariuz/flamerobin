@@ -374,6 +374,7 @@ void InsertParametersDialog::OnClose(wxCloseEvent& WXUNUSED(event))
         Hide();
         p->Raise();
     }
+    statementDALM.reset();
     Destroy();
 }
 
@@ -591,6 +592,7 @@ BEGIN_EVENT_TABLE(InsertParametersDialog, BaseDialog)
     EVT_BUTTON(wxID_CANCEL, InsertParametersDialog::OnCancelButtonClick)
     EVT_CLOSE(InsertParametersDialog::OnClose)
     EVT_MENU(Cmds::Query_Execute,             InsertParametersDialog::OnOkButtonClick)
+    EVT_MENU(Cmds::Query_Execute_and_Fetch_All, InsertParametersDialog::OnOkButtonClick)
     //EVT_UPDATE_UI(Cmds::Query_Execute,             InsertParametersDialog::OnOkButtonClick)
 
 END_EVENT_TABLE()
@@ -716,6 +718,9 @@ void InsertParametersDialog::parseTimeStamp(int index, const wxString& source)
 
 void InsertParametersDialog::OnOkButtonClick(wxCommandEvent& WXUNUSED(event))
 {
+    if (!databaseM || !statementDALM)
+        return;
+
     //storeValues();
     //preloadSpecialColumns();
 
@@ -894,6 +899,7 @@ void InsertParametersDialog::OnOkButtonClick(wxCommandEvent& WXUNUSED(event))
     {
         delete bufferM;
         bufferM = 0;
+        statementDALM.reset();
         databaseM = 0;  // prevent other event handlers from making problems
         Close();
     }

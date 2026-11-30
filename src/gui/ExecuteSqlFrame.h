@@ -189,7 +189,7 @@ private:
     void buildMainMenu(CommandManager& cm);
     void buildToolbar(CommandManager& cm);
 
-    bool doUpdateFocusedControlM;
+    bool doUpdateFocusedControlM = false;
     enum ViewMode { vmNotebook, vmEditor, vmLogCtrl, vmGrid, vmGridEditor };
     ViewMode viewModeM;
     void setViewMode(ViewMode mode);
