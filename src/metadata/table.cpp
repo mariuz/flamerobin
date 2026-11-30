@@ -653,6 +653,11 @@ SysTable::SysTable(DatabasePtr database, const wxString& name)
     setType(ntSysTable);
 }
 
+bool SysTable::isSystem() const
+{
+    return true;
+}
+
 void SysTable::acceptVisitor(MetadataItemVisitor* visitor)
 {
     visitor->visitSysTable(*this);

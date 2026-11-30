@@ -1425,6 +1425,85 @@ add_executable(generator_test
 target_link_libraries(generator_test ${wxWidgets_LIBRARIES})
 add_test(NAME generator_test COMMAND generator_test)
 
+# Regression test for issue #799 (Automatic RDB$DB_KEY in Browse data when table lacks PK/UNIQUE).
+add_executable(browse_data_dbkey_test
+    ${SOURCEDIR}/metadata/BrowseDataDbKeyTest.cpp
+    ${SOURCEDIR}/gui/controls/DataGridRows.cpp
+    ${SOURCEDIR}/gui/controls/DataGridRowBuffer.cpp
+    ${SOURCEDIR}/gui/controls/DataGridFilterUtils.cpp
+    ${SOURCEDIR}/metadata/CharacterSet.cpp
+    ${SOURCEDIR}/metadata/Collation.cpp
+    ${SOURCEDIR}/metadata/column.cpp
+    ${SOURCEDIR}/metadata/constraints.cpp
+    ${SOURCEDIR}/metadata/CreateDDLVisitor.cpp
+    ${SOURCEDIR}/metadata/database.cpp
+    ${SOURCEDIR}/metadata/domain.cpp
+    ${SOURCEDIR}/metadata/exception.cpp
+    ${SOURCEDIR}/metadata/function.cpp
+    ${SOURCEDIR}/metadata/generator.cpp
+    ${SOURCEDIR}/metadata/Index.cpp
+    ${SOURCEDIR}/metadata/IndexDDL.cpp
+    ${SOURCEDIR}/metadata/metadataitem.cpp
+    ${SOURCEDIR}/metadata/MetadataItemCreateStatementVisitor.cpp
+    ${SOURCEDIR}/metadata/MetadataItemDescriptionVisitor.cpp
+    ${SOURCEDIR}/metadata/MetadataItemURIHandlerHelper.cpp
+    ${SOURCEDIR}/metadata/MetadataItemVisitor.cpp
+    ${SOURCEDIR}/metadata/MetadataTemplateCmdHandler.cpp
+    ${SOURCEDIR}/metadata/MetadataTemplateManager.cpp
+    ${SOURCEDIR}/metadata/package.cpp
+    ${SOURCEDIR}/metadata/parameter.cpp
+    ${SOURCEDIR}/metadata/privilege.cpp
+    ${SOURCEDIR}/metadata/procedure.cpp
+    ${SOURCEDIR}/metadata/publication.cpp
+    ${SOURCEDIR}/metadata/relation.cpp
+    ${SOURCEDIR}/metadata/role.cpp
+    ${SOURCEDIR}/metadata/root.cpp
+    ${SOURCEDIR}/metadata/RoutineHelper.cpp
+    ${SOURCEDIR}/metadata/schema.cpp
+    ${SOURCEDIR}/metadata/SchemaRefactoringHelper.cpp
+    ${SOURCEDIR}/metadata/TemporalTableHelper.cpp
+    ${SOURCEDIR}/metadata/server.cpp
+    ${SOURCEDIR}/metadata/table.cpp
+    ${SOURCEDIR}/metadata/trigger.cpp
+    ${SOURCEDIR}/metadata/User.cpp
+    ${SOURCEDIR}/metadata/view.cpp
+    ${SOURCEDIR}/engine/MetadataLoader.cpp
+    ${SOURCEDIR}/engine/db/fbcpp/FbCppDatabase.cpp
+    ${SOURCEDIR}/engine/db/fbcpp/FbCppTransaction.cpp
+    ${SOURCEDIR}/engine/db/fbcpp/FbCppStatement.cpp
+    ${SOURCEDIR}/engine/db/fbcpp/FbCppService.cpp
+    ${SOURCEDIR}/engine/db/fbcpp/FbCppBlob.cpp
+    ${SOURCEDIR}/engine/db/fbcpp/FbCppExtensions.cpp
+    ${SOURCEDIR}/core/CodeTemplateProcessor.cpp
+    ${SOURCEDIR}/core/FRDecimal.cpp
+    ${SOURCEDIR}/core/FRError.cpp
+    ${SOURCEDIR}/core/FRInt128.cpp
+    ${SOURCEDIR}/core/FirebirdTypeUtils.cpp
+    ${SOURCEDIR}/core/Observer.cpp
+    ${SOURCEDIR}/core/ProgressIndicator.cpp
+    ${SOURCEDIR}/core/StringUtils.cpp
+    ${SOURCEDIR}/core/Subject.cpp
+    ${SOURCEDIR}/core/TemplateProcessor.cpp
+    ${SOURCEDIR}/core/URIProcessor.cpp
+    ${SOURCEDIR}/core/Visitor.cpp
+    ${SOURCEDIR}/sql/Identifier.cpp
+    ${SOURCEDIR}/sql/IncompleteStatement.cpp
+    ${SOURCEDIR}/sql/MultiStatement.cpp
+    ${SOURCEDIR}/sql/SelectStatement.cpp
+    ${SOURCEDIR}/sql/SqlStatement.cpp
+    ${SOURCEDIR}/sql/SqlTokenizer.cpp
+    ${SOURCEDIR}/sql/SqlFormatter.cpp
+    ${SOURCEDIR}/sql/StatementBuilder.cpp
+    ${SOURCEDIR}/config/Config.cpp
+    ${SOURCEDIR}/config/DatabaseConfig.cpp
+    ${SOURCEDIR}/config/LocalSettings.cpp
+    ${SOURCEDIR}/MasterPassword.cpp
+    ${SOURCEDIR}/SecretStore.cpp
+)
+target_compile_definitions(browse_data_dbkey_test PRIVATE FR_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_link_libraries(browse_data_dbkey_test fb-cpp::fb-cpp ${wxWidgets_LIBRARIES} ${FR_LIBS})
+add_test(NAME browse_data_dbkey_test COMMAND browse_data_dbkey_test)
+
 
 if (APPLE)
         set_target_properties(${PROJECT_NAME} PROPERTIES

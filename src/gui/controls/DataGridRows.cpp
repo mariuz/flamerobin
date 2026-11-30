@@ -987,6 +987,7 @@ public:
     virtual void setFromString(DataGridRowBuffer* buffer,
         const wxString& source);
     void getDBKey(IBPP::DBKey& dbkey, DataGridRowBuffer* buffer);
+    void getDBKey(fr::DBKey& dbkey, DataGridRowBuffer* buffer);
 };
 
 DBKeyColumnDef::DBKeyColumnDef(const wxString& name, unsigned offset,
@@ -1003,7 +1004,7 @@ wxString DBKeyColumnDef::getAsString(DataGridRowBuffer* buffer, Database*)
     {
         if (i > 0)
             ret += "-";
-        int v1, v2;
+        int v1 = 0, v2 = 0;
         buffer->getValue(offsetM+i*8, v1);
         buffer->getValue(offsetM+i*8+4, v2);
         ret += wxString::Format("%08x:%08x", (unsigned)v1, (unsigned)v2);
@@ -1033,7 +1034,7 @@ void DBKeyColumnDef::setValue(DataGridRowBuffer* buffer, unsigned col,
     wxASSERT(buffer);
     IBPP::DBKey ibppValue;
     statement->Get(col, ibppValue);
-    fr::DBKey value;
+    fr::DBKey value{};
     ibppValue.GetKey(value.data(), 8);
     buffer->setValue(offsetM, value);
 }
@@ -1042,17 +1043,32 @@ void DBKeyColumnDef::setValue(DataGridRowBuffer* buffer, unsigned col,
     fr::IStatementPtr statement, wxMBConv*, Database*)
 {
     wxASSERT(buffer);
-    fr::DBKey value;
-    statement->getBytes(col - 1, value.data(), 8);
-    buffer->setValue(offsetM, value);
+    if (sizeM == 0)
+        return;
+    std::vector<uint8_t> raw(sizeM, 0);
+    statement->getBytes(col - 1, raw.data(), (int)sizeM);
+    for (unsigned pos = 0; pos < sizeM; pos += 8)
+    {
+        fr::DBKey chunk{};
+        unsigned toCopy = std::min(8u, sizeM - pos);
+        std::memcpy(chunk.data(), raw.data() + pos, toCopy);
+        buffer->setValue(offsetM + pos, chunk);
+    }
 }
 
 void DBKeyColumnDef::getDBKey(IBPP::DBKey& dbkey, DataGridRowBuffer* buffer)
 {
     wxASSERT(buffer);
-    fr::DBKey value;
-    buffer->getValue(offsetM, value, sizeM);
+    fr::DBKey value{};
+    buffer->getValue(offsetM, value, 8);
     dbkey.SetKey(value.data(), (int)sizeM);
+}
+
+void DBKeyColumnDef::getDBKey(fr::DBKey& dbkey, DataGridRowBuffer* buffer)
+{
+    wxASSERT(buffer);
+    dbkey.fill(0);
+    buffer->getValue(offsetM, dbkey, 8);
 }
 
 // DateColumnDef class
@@ -2459,7 +2475,7 @@ void DataGridRows::getColumnInfo(Database *db, unsigned col, bool& readOnly,
     }
 
     Table *t = dynamic_cast<Table *>(db->findRelation(Identifier(tabName)));
-    if (!t || t->isSystem())
+    if (!t || t->isSystem() || !t->getExternalPath().empty())
     {
         readOnly = true;
         return;
@@ -2890,19 +2906,20 @@ fr::IStatementPtr DataGridRows::addWhereDAL(UniqueConstraint* uq, wxString& stm,
     {
         for (int c2 = 0; c2 < (int)columnDefsM.size(); ++c2)
         {
-            wxString cn;
-            cn = std2wxIdentifier(statementDALM->getColumnName(c2), databaseM->getCharsetConverter());
+            wxString cn = std2wxIdentifier(statementDALM->getColumnName(c2),
+                databaseM->getCharsetConverter());
+            wxString tn = std2wxIdentifier(statementDALM->getColumnTable(c2),
+                databaseM->getCharsetConverter());
 
-            if (cn == "DB_KEY")
+            if (cn == "DB_KEY" && tn == table)
             {
                 DBKeyColumnDef *dbk = dynamic_cast<DBKeyColumnDef *>(columnDefsM[c2]);
                 if (!dbk) throw FRError(_("Invalid Column"));
                 if (buffer->isFieldNA(c2)) throw FRError(_("N/A value in DB_KEY column."));
-                IBPP::DBKey dbkey;
-                dbk->getDBKey(dbkey, buffer);
-                uint8_t keyBuf[8];
-                dbkey.GetKey(keyBuf, 8);
-                st->setBytes(st->getParameterCount() - 1, keyBuf, 8);
+                fr::DBKey keyBuf{};
+                dbk->getDBKey(keyBuf, buffer);
+                st->setBytes(st->getParameterCount() - 1, keyBuf.data(), 8);
+                break;
             }
         }
     }

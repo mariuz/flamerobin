@@ -112,6 +112,14 @@ bool runTestsForBackend(fr::DatabaseBackend backend, const std::string& serverNa
         ok = checkInt(st->getColumnSize(0), 8, "getColumnSize (int64)") && ok;
         std::cout << "    Debug: Column 0 alias = [" << st->getColumnAlias(0) << "]\n";
         ok = checkStr(st->getColumnAlias(0), "MY_ALIAS", "getColumnAlias") && ok;
+
+        st->prepare("SELECT r.RDB$DB_KEY AS MY_KEY, r.RDB$RELATION_ID AS REL_ID FROM RDB$DATABASE r");
+        st->execute();
+        st->fetch();
+        ok = checkStr(st->getColumnName(0), "DB_KEY", "getColumnName for aliased RDB$DB_KEY") && ok;
+        ok = checkStr(st->getColumnAlias(0), "MY_KEY", "getColumnAlias for aliased RDB$DB_KEY") && ok;
+        ok = checkStr(st->getColumnName(1), "RDB$RELATION_ID", "getColumnName for aliased table column") && ok;
+        ok = checkStr(st->getColumnAlias(1), "REL_ID", "getColumnAlias for aliased table column") && ok;
         
         // Subtype test (OCTETS)
         std::cout << "  Testing BLOB/String subtypes...\n";

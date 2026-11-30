@@ -832,7 +832,7 @@ std::string FbCppStatement::getColumnName(int index)
     const auto& descriptors = statementM->getOutputDescriptors();
     if ((unsigned)index >= descriptors.size())
         return "";
-    return descriptors[index].alias.empty() ? descriptors[index].name : descriptors[index].alias;
+    return descriptors[index].name;
 }
 
 ColumnType FbCppStatement::getColumnType(int index)

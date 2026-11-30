@@ -90,6 +90,7 @@ class SysTable : public Table
 {
 public:
     SysTable(DatabasePtr database, const wxString& name);
+    virtual bool isSystem() const;
     virtual void acceptVisitor(MetadataItemVisitor* visitor);
 };
 

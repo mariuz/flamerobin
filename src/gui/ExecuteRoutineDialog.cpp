@@ -321,7 +321,10 @@ void ExecuteRoutineDialog::OnExecuteClick(wxCommandEvent& WXUNUSED(event))
             grid_results->AppendCols(colCount);
             for (int c = 0; c < colCount; ++c)
             {
-                grid_results->SetColLabelValue(c, wxString::FromUTF8(st->getColumnName(c).c_str()));
+                std::string label = st->getColumnAlias(c);
+                if (label.empty())
+                    label = st->getColumnName(c);
+                grid_results->SetColLabelValue(c, wxString::FromUTF8(label.c_str()));
             }
 
             int rowIdx = 0;

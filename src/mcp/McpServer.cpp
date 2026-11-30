@@ -672,7 +672,9 @@ void McpServer::run()
                             json row;
                             for (int i = 0; i < colCount; ++i)
                             {
-                                std::string colName = st->getColumnName(i);
+                                std::string colName = st->getColumnAlias(i);
+                                if (colName.empty())
+                                    colName = st->getColumnName(i);
                                 if (st->isNull(i))
                                 {
                                     row[colName] = nullptr;

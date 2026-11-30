@@ -643,15 +643,17 @@ void MetadataTemplateCmdHandler::handleTemplateCmd(TemplateProcessor *tp,
     // {%no_pk_or_unique%}
     // Expands to true if the current object is a table without a primary
     // key or at least one unique constraint, false otherwise.
+    // System/monitoring tables and external tables are read-only in the grid
+    // and therefore always expand to false without loading constraint metadata.
     else if (cmdName == "no_pk_or_unique")
     {
         Table* t = dynamic_cast<Table*>(object);
         if (!t)
             return;
 
-        if (t->isSystem())
+        if (t->isSystem() || !t->getExternalPath().empty())
         {
-            processedText += getBooleanAsString(true);
+            processedText += getBooleanAsString(false);
             return;
         }
 
