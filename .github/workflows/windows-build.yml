@@ -112,8 +112,22 @@ jobs:
         echo "VS170COMNTOOLS=$toolsPathWithBackslash" >> $env:GITHUB_ENV
     
     - name: Bootstrap vcpkg
+      shell: pwsh
       run: |
-        .\vcpkg\bootstrap-vcpkg.bat -disableMetrics
+        $bootstrapped = $false
+        for ($i = 1; $i -le 3; $i++) {
+          & .\vcpkg\bootstrap-vcpkg.bat -disableMetrics
+          if ($LASTEXITCODE -eq 0 -and (Test-Path .\vcpkg\vcpkg.exe)) {
+            $bootstrapped = $true
+            break
+          }
+          Write-Host "bootstrap-vcpkg failed (attempt $i), retrying in 10 seconds..."
+          Start-Sleep -Seconds 10
+        }
+        if (-not $bootstrapped) {
+          Write-Error "bootstrap-vcpkg failed after 3 attempts"
+          exit 1
+        }
         echo "VCPKG_ROOT=${{ github.workspace }}\vcpkg" >> $env:GITHUB_ENV
     
     - name: Cache vcpkg binaries

@@ -202,6 +202,7 @@ void GTTable::acceptVisitor(MetadataItemVisitor*) {}
 
 SysTable::SysTable(DatabasePtr database, const wxString& name)
     : Table(database, name) { setType(ntSysTable); }
+bool SysTable::isSystem() const { return true; }
 void SysTable::acceptVisitor(MetadataItemVisitor*) {}
 
 // --- View Stubs ---
