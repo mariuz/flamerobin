@@ -24,6 +24,8 @@
 #include "engine/db/fbcpp/FbCppTransaction.h"
 #include "engine/db/fbcpp/FbCppDatabase.h"
 #include "firebird/constants.h"
+#include <cstdint>
+#include <cstring>
 #include <wx/log.h>
 
 namespace fr

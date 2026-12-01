@@ -29,6 +29,7 @@
 #include "core/StringUtils.h"
 
 #include <fb-cpp/Exception.h>
+#include <cstring>
 #include <stdexcept>
 #include <firebird/Interface.h>
 #include <wx/log.h>
