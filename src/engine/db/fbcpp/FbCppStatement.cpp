@@ -24,6 +24,7 @@
 #include "engine/db/fbcpp/FbCppStatement.h"
 #include "engine/db/fbcpp/FbCppBlob.h"
 #include "engine/db/fbcpp/FbCppDatabase.h"
+#include "engine/db/fbcpp/FbCppInfoBuffer.h"
 #include "engine/db/fbcpp/FbCppTransaction.h"
 #include "engine/db/IDatabase.h"
 #include "engine/db/ITransaction.h"
@@ -1064,60 +1065,24 @@ int FbCppStatement::getAffectedRows()
     fbcpp::impl::StatusWrapper status(client);
 
     static const unsigned char items[] = { isc_info_sql_records };
-    unsigned char buffer[1024];
-    memset(buffer, isc_info_end, sizeof(buffer));
-
-    statementM->getStatementHandle()->getInfo(&status, sizeof(items), items, sizeof(buffer), buffer);
-    if (status.getState() & Firebird::IStatus::STATE_ERRORS)
-        return 0;
-
-    auto decode = [](const unsigned char* p, int len) -> intptr_t {
-        intptr_t v = 0;
-        int shift = 0;
-        if (len > (int)sizeof(intptr_t)) len = sizeof(intptr_t);
-        while (len-- > 0) {
-            v += (intptr_t)*p++ << shift;
-            shift += 8;
-        }
-        return v;
-    };
-
-    int total = 0;
-    for (int i = 0; i < (int)sizeof(buffer) && buffer[i] != isc_info_end; )
-    {
-        unsigned char item = buffer[i++];
-        if (i + 2 > (int)sizeof(buffer)) break;
-        int len = (int)decode(&buffer[i], 2);
-        i += 2;
-        
-        if (item == isc_info_sql_records)
-        {
-            int end = i + len;
-            if (end > (int)sizeof(buffer)) end = (int)sizeof(buffer);
-            while (i < end)
+    std::vector<unsigned char> buffer = fbcpp_info::queryInfoBuffer(
+        [&](unsigned char* bufPtr, unsigned bufLen) {
+            try
             {
-                unsigned char subitem = buffer[i++];
-                if (i + 2 > end) break;
-                int sublen = (int)decode(&buffer[i], 2);
-                i += 2;
-                if (i + sublen > end) break;
-                int count = (int)decode(&buffer[i], sublen);
-                i += sublen;
-
-                if (subitem == isc_info_req_insert_count ||
-                    subitem == isc_info_req_update_count ||
-                    subitem == isc_info_req_delete_count)
-                {
-                    total += count;
-                }
+                status.init();
+                statementM->getStatementHandle()->getInfo(
+                    &status, sizeof(items), items, bufLen, bufPtr);
+                return !(status.getState() & Firebird::IStatus::STATE_ERRORS);
             }
-        }
-        else
-        {
-            i += len;
-        }
-    }
-    return total;
+            catch (...)
+            {
+                return false;
+            }
+        },
+        1024, 16 * 1024);
+    if (buffer.empty())
+        return 0;
+    return fbcpp_info::parseSqlRecordsAffected(buffer);
 }
 
 namespace

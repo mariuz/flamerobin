@@ -68,7 +68,9 @@ public:
     enum { ID_Choice = 1001, ID_Grid };
 
     wxStopWatch swWaitForParameterInputTime;
+    bool isFetchAllRequested() const { return fetchAllRequestedM; }
 private:
+    bool fetchAllRequestedM = false;
     Database *databaseM;
     void storeValues();
     void preloadSpecialColumns();

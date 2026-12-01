@@ -92,15 +92,24 @@ void FbCppTransaction::start()
             fbcpp::impl::StatusWrapper status(client);
             unsigned char item = isc_info_ods_version;
             unsigned char buffer[256];
+            memset(buffer, isc_info_end, sizeof(buffer));
             att->getHandle()->getInfo(&status, 1, &item, sizeof(buffer), buffer);
             if (!(status.getState() & Firebird::IStatus::STATE_ERRORS))
             {
                 if (buffer[0] == isc_info_ods_version)
                 {
-                    unsigned short len = buffer[1] | (buffer[2] << 8);
+                    unsigned short len = static_cast<unsigned short>(buffer[1])
+                        | static_cast<unsigned short>(static_cast<unsigned>(buffer[2]) << 8);
                     if (len == 1) odsVersion = buffer[3];
                     else if (len == 2) odsVersion = buffer[3] | (buffer[4] << 8);
-                    else if (len == 4) odsVersion = buffer[3] | (buffer[4] << 8) | (buffer[5] << 16) | (buffer[6] << 24);
+                    else if (len == 4)
+                    {
+                        odsVersion = static_cast<int>(
+                            static_cast<uint32_t>(buffer[3])
+                            | (static_cast<uint32_t>(buffer[4]) << 8)
+                            | (static_cast<uint32_t>(buffer[5]) << 16)
+                            | (static_cast<uint32_t>(buffer[6]) << 24));
+                    }
                 }
             }
         }

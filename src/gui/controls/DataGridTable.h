@@ -147,7 +147,7 @@ public:
     void fetchOne();
     void fetchAllSynchronous();
     void startBackgroundFetch();
-    void stopBackgroundFetch();
+    void stopBackgroundFetch(bool interruptServer = false);
     bool isBackgroundFetching() const { return fetchThreadRunningM.load(); }
     bool hasPendingBatches();
     unsigned processPendingBatches();

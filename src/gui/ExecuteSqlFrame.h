@@ -157,6 +157,10 @@ private:
     std::thread executionWorkerM;
     std::atomic<bool> cancelExecutionM{false};
     bool isExecutingM = false;
+    bool bgFetchUiActiveM = false;
+    bool bgFetchCancelledM = false;
+    wxString statusBeforeBgFetchM;
+    bool isGridBackgroundFetching() const;
     bool closeRequestedM = false;
     SqlWorkerResult runOnWorkerThread(const std::function<void()>& task);
     void cancelExecution();

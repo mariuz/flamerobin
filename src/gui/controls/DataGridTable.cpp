@@ -190,12 +190,30 @@ void DataGridTable::startBackgroundFetch()
         generation, static_cast<wxEvtHandler*>(view), viewId, std::move(stmt));
 }
 
-void DataGridTable::stopBackgroundFetch()
+void DataGridTable::stopBackgroundFetch(bool interruptServer)
 {
     cancelFetchM = true;
     fetchGenerationM.fetch_add(1, std::memory_order_acq_rel);
     if (backgroundFetchThreadM.joinable())
     {
+        if (interruptServer && fetchThreadRunningM.load(std::memory_order_acquire))
+        {
+            // Give a fast in-flight row/BLOB read up to 100 ms to exit naturally
+            // before issuing fb_cancel_raise on a genuinely blocked server fetch.
+            for (int i = 0; i < 10 && fetchThreadRunningM.load(std::memory_order_acquire); ++i)
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            if (fetchThreadRunningM.load(std::memory_order_acquire)
+                && databaseM && databaseM->getDALDatabase())
+            {
+                try
+                {
+                    databaseM->getDALDatabase()->cancelOperation(false);
+                }
+                catch (...)
+                {
+                }
+            }
+        }
         backgroundFetchThreadM.join();
     }
     fetchThreadRunningM = false;

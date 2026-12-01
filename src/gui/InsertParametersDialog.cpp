@@ -366,6 +366,19 @@ void InsertParametersDialog::createGrid()
 
 void InsertParametersDialog::OnClose(wxCloseEvent& WXUNUSED(event))
 {
+    swWaitForParameterInputTime.Pause();
+    if (gridM && gridM->IsCellEditControlEnabled())
+        gridM->HideCellEditControl();
+    statementDALM.reset();
+    databaseM = 0;
+
+    if (IsModal())
+    {
+        writeConfigSettings();
+        EndModal(wxID_CANCEL);
+        return;
+    }
+
     // make sure parent window is properly activated again
     wxWindow* p = GetParent();
     if (p)
@@ -374,7 +387,6 @@ void InsertParametersDialog::OnClose(wxCloseEvent& WXUNUSED(event))
         Hide();
         p->Raise();
     }
-    statementDALM.reset();
     Destroy();
 }
 
@@ -624,7 +636,18 @@ void InsertParametersDialog::OnEditorKeyDown(wxKeyEvent& event)
 
 void InsertParametersDialog::OnCancelButtonClick(wxCommandEvent& WXUNUSED(event))
 {
-    Close();
+    swWaitForParameterInputTime.Pause();
+    if (gridM && gridM->IsCellEditControlEnabled())
+        gridM->HideCellEditControl();
+    statementDALM.reset();
+    databaseM = 0;
+    if (IsModal())
+    {
+        writeConfigSettings();
+        EndModal(wxID_CANCEL);
+    }
+    else
+        Close();
 }
 void InsertParametersDialog::parseDate(int index, const wxString& source)
 {
@@ -716,15 +739,23 @@ void InsertParametersDialog::parseTimeStamp(int index, const wxString& source)
     statementDALM->setTimestamp(index, y, mo, d, hr, mi, s, ms);
 }
 
-void InsertParametersDialog::OnOkButtonClick(wxCommandEvent& WXUNUSED(event))
+void InsertParametersDialog::OnOkButtonClick(wxCommandEvent& event)
 {
     if (!databaseM || !statementDALM)
         return;
+
+    if (gridM && gridM->IsCellEditControlEnabled())
+    {
+        gridM->SaveEditControlValue();
+        gridM->HideCellEditControl();
+    }
 
     //storeValues();
     //preloadSpecialColumns();
 
     swWaitForParameterInputTime.Pause();
+    try
+    {
     size_t resumedRow = 0;
     parameterSaveList.clear();
     parameterSaveListOptionNull.clear();
@@ -896,12 +927,30 @@ void InsertParametersDialog::OnOkButtonClick(wxCommandEvent& WXUNUSED(event))
             }
         }
     }
+    }
+    catch (const std::exception& e)
+    {
+        swWaitForParameterInputTime.Resume();
+        ::wxMessageBox(wxString::FromUTF8(e.what()), _("Error"),
+            wxOK | wxICON_ERROR, this);
+        return;
+    }
+
+    if (event.GetId() == Cmds::Query_Execute_and_Fetch_All)
+        fetchAllRequestedM = true;
+
     {
         delete bufferM;
         bufferM = 0;
         statementDALM.reset();
         databaseM = 0;  // prevent other event handlers from making problems
-        Close();
+        if (IsModal())
+        {
+            writeConfigSettings();
+            EndModal(wxID_OK);
+        }
+        else
+            Close();
     }
 }
 

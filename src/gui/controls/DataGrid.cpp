@@ -105,7 +105,35 @@ void DataGrid::onTableCleared()
 {
     timerM.Stop();
     fetchPollTimerM.Stop();
+    cursorToEndTrackerM.clear();
     disableIdleFetch();
+}
+
+void DataGrid::completeBackgroundFetchUI()
+{
+    fetchPollTimerM.Stop();
+    DataGridTable* table = getDataGridTable();
+    if (!table)
+    {
+        cursorToEndTrackerM.clear();
+        disableIdleFetch();
+        return;
+    }
+
+    if (config().get("gridShowMultilineText", false))
+        AutoSizeRows(false);
+    AdjustScrollbars();
+    if (!table->canFetchMoreRows())
+        disableIdleFetch();
+
+    if (cursorToEndTrackerM.consumeShouldMoveToEnd(GetNumberRows(), GetNumberCols()))
+    {
+        wxGridCellCoords endCell(GetNumberRows() - 1, GetNumberCols() - 1);
+        SetCurrentCell(endCell);
+        MakeCellVisible(endCell);
+    }
+
+    notifyRowCountChanged();
 }
 
 void DataGrid::notifyRowCountChanged()
@@ -1238,8 +1266,7 @@ void DataGrid::fetchAll()
         else
         {
             table->processPendingBatches();
-            disableIdleFetch();
-            notifyRowCountChanged();
+            completeBackgroundFetchUI();
         }
     }
 }
@@ -1247,12 +1274,13 @@ void DataGrid::fetchAll()
 void DataGrid::cancelFetchAll()
 {
     fetchPollTimerM.Stop();
+    cursorToEndTrackerM.clear();
     disableIdleFetch();
     DataGridTable* table = getDataGridTable();
     if (table)
     {
         table->setFetchAllRecords(false);
-        table->stopBackgroundFetch();
+        table->stopBackgroundFetch(true);
         notifyRowCountChanged();
     }
 }
@@ -1636,13 +1664,7 @@ void DataGrid::OnFetchPollTimer(wxTimerEvent& WXUNUSED(event))
     table->processPendingBatches();
     if (!table->isBackgroundFetching())
     {
-        fetchPollTimerM.Stop();
-        if (config().get("gridShowMultilineText", false))
-            AutoSizeRows(false);
-        AdjustScrollbars();
-        if (!table->canFetchMoreRows())
-            disableIdleFetch();
-        notifyRowCountChanged();
+        completeBackgroundFetchUI();
     }
     else
     {
@@ -1668,13 +1690,7 @@ void DataGrid::OnFetchDone(wxCommandEvent& WXUNUSED(event))
         table->processPendingBatches();
         if (!table->isBackgroundFetching())
         {
-            fetchPollTimerM.Stop();
-            if (config().get("gridShowMultilineText", false))
-                AutoSizeRows(false);
-            AdjustScrollbars();
-            if (!table->canFetchMoreRows())
-                disableIdleFetch();
-            notifyRowCountChanged();
+            completeBackgroundFetchUI();
         }
         else
         {
@@ -1754,8 +1770,10 @@ void DataGrid::OnIdle(wxIdleEvent& event)
 
     if (!table->canFetchMoreRows())
     {
-        fetchPollTimerM.Stop();
-        disableIdleFetch();
+        if (fetchPollTimerM.IsRunning() || cursorToEndTrackerM.isPending())
+            completeBackgroundFetchUI();
+        else
+            disableIdleFetch();
         return;
     }
 
@@ -1818,14 +1836,15 @@ void DataGrid::OnKeyDown(wxKeyEvent& event)
         if (table && (table->canFetchMoreRows() || table->isBackgroundFetching()
             || table->hasPendingBatches()))
         {
-            wxBusyCursor bc;
-            fetchPollTimerM.Stop();
-            table->fetchAllSynchronous();
-            disableIdleFetch();
-            if (config().get("gridShowMultilineText", false))
-                AutoSizeRows(false);
-            AdjustScrollbars();
-            notifyRowCountChanged();
+            if (GetNumberRows() > 0 && GetNumberCols() > 0)
+            {
+                wxGridCellCoords curEnd(GetNumberRows() - 1, GetNumberCols() - 1);
+                SetCurrentCell(curEnd);
+                MakeCellVisible(curEnd);
+            }
+            cursorToEndTrackerM.requestMoveToEnd();
+            fetchAll();
+            return;
         }
     }
 

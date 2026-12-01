@@ -737,7 +737,8 @@ ExecuteSqlFrame::ExecuteSqlFrame(wxWindow* WXUNUSED(parent), int id,
     SetStatusBarPane(-1);
     button_status_cancel = new wxButton(statusbar_1, Cmds::Query_Cancel,
         _("Cancel"), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
-    button_status_cancel->SetToolTip(_("Cancel running query (Shift+F4)"));
+    button_status_cancel->SetToolTip(
+        CommandManager::get().getToolbarHint(_("Cancel execution or fetch"), Cmds::Query_Cancel));
     button_status_cancel->Hide();
     button_status_cancel->Bind(wxEVT_BUTTON, &ExecuteSqlFrame::OnMenuCancel, this);
     statusbar_1->Bind(wxEVT_SIZE, &ExecuteSqlFrame::OnStatusBarSize, this);
@@ -1032,7 +1033,7 @@ void ExecuteSqlFrame::set_properties()
 {
     SetSize(wxSize(628, 488));
 
-    int statusbar_widths[] = { -2, 100, 60, -1 };
+    int statusbar_widths[] = { -2, FromDIP(210), FromDIP(140), -2 };
     statusbar_1->SetStatusWidths(4, statusbar_widths);
 
     statusbar_1->SetStatusText(databaseM->getConnectionInfoString(), 0);
@@ -1121,6 +1122,8 @@ bool ExecuteSqlFrame::doCanClose()
         cancelExecution();
         return false;
     }
+    if (grid_data && isGridBackgroundFetching())
+        grid_data->cancelFetchAll();
 
     bool saveFile = false;
     if (filenameM.IsOk() && styled_text_ctrl_sql->GetModify())
@@ -1161,7 +1164,7 @@ void ExecuteSqlFrame::doBeforeDestroy()
     if (grid_data && grid_data->getDataGridTable())
     {
         grid_data->getDataGridTable()->stopBackgroundFilter();
-        grid_data->getDataGridTable()->stopBackgroundFetch();
+        grid_data->getDataGridTable()->stopBackgroundFetch(true);
     }
     if (executionWorkerM.joinable())
     {
@@ -2086,6 +2089,12 @@ void ExecuteSqlFrame::OnMenuExecuteAndFetchAll(wxCommandEvent& WXUNUSED(event))
     prepareAndExecute(false, true);
 }
 
+bool ExecuteSqlFrame::isGridBackgroundFetching() const
+{
+    DataGridTable* tb = grid_data ? grid_data->getDataGridTable() : nullptr;
+    return tb != nullptr && tb->isBackgroundFetching();
+}
+
 void ExecuteSqlFrame::OnMenuCancel(wxCommandEvent& WXUNUSED(event))
 {
     cancelExecution();
@@ -2093,7 +2102,9 @@ void ExecuteSqlFrame::OnMenuCancel(wxCommandEvent& WXUNUSED(event))
 
 void ExecuteSqlFrame::OnMenuUpdateCancel(wxUpdateUIEvent& event)
 {
-    event.Enable(isExecutingM || (inParseStatementsM && !cancelExecutionM.load()));
+    event.Enable(isExecutingM
+        || (inParseStatementsM && !cancelExecutionM.load())
+        || isGridBackgroundFetching());
 }
 
 void ExecuteSqlFrame::OnMenuShowPlan(wxCommandEvent& WXUNUSED(event))
@@ -2619,6 +2630,7 @@ void ExecuteSqlFrame::OnMenuGridFetchAll(wxCommandEvent& WXUNUSED(event))
 
 void ExecuteSqlFrame::OnMenuGridCancelFetchAll(wxCommandEvent& WXUNUSED(event))
 {
+    bgFetchCancelledM = true;
     grid_data->cancelFetchAll();
 }
 
@@ -3111,6 +3123,14 @@ void ExecuteSqlFrame::updateFilterCountLabel()
 
     int filtered = table->GetNumberRows();
     int total = table->getTotalRowCount();
+    if (table->isBackgroundFetching())
+    {
+        wxString txt = (filtered == total)
+            ? wxString::Format(_("Fetching... (%d rows)"), total)
+            : wxString::Format(_("Filtered: %d / %d rows (fetching...)"), filtered, total);
+        setStaticTextAndRelayout(label_filter_count, txt, notebook_pane_2);
+        return;
+    }
     setStaticTextAndRelayout(label_filter_count,
         formatFilterCountLabel(filtered, total), notebook_pane_2);
 }
@@ -3307,6 +3327,10 @@ void ExecuteSqlFrame::inTransaction(bool started)
     }
     else
     {
+        bgFetchUiActiveM = false;
+        bgFetchCancelledM = false;
+        if (button_status_cancel && !isExecutingM)
+            button_status_cancel->Hide();
         grid_data->ClearGrid();
         statusbar_1->SetStatusText(wxEmptyString, 1);
     }
@@ -3747,7 +3771,8 @@ bool ExecuteSqlFrame::parseStatements(const wxString& statements,
 
 void ExecuteSqlFrame::OnMenuUpdateWhenExecutePossible(wxUpdateUIEvent& event)
 {
-    event.Enable(!closeWhenTransactionDoneM && !isExecutingM && !inParseStatementsM);
+    event.Enable(!closeWhenTransactionDoneM && !isExecutingM
+        && !inParseStatementsM && !isGridBackgroundFetching());
 }
 
 std::vector<StatsTableActivityItem> ExecuteSqlFrame::collectTableActivity(
@@ -3870,7 +3895,8 @@ SqlWorkerResult ExecuteSqlFrame::runOnWorkerThread(const std::function<void()>& 
             if (frame->button_status_cancel)
             {
                 frame->button_status_cancel->SetLabel(_("Cancel"));
-                frame->button_status_cancel->SetToolTip(_("Cancel running query (Shift+F4)"));
+                frame->button_status_cancel->SetToolTip(
+                    CommandManager::get().getToolbarHint(_("Cancel execution or fetch"), Cmds::Query_Cancel));
                 frame->button_status_cancel->Hide();
             }
             if (frame->statusbar_1 && !frame->cancelExecutionM.load())
@@ -3937,7 +3963,17 @@ SqlWorkerResult ExecuteSqlFrame::runOnWorkerThread(const std::function<void()>& 
 void ExecuteSqlFrame::cancelExecution()
 {
     if (!isExecutingM && !inParseStatementsM)
+    {
+        if (grid_data && isGridBackgroundFetching())
+        {
+            bgFetchCancelledM = true;
+            if (statusbar_1)
+                statusbar_1->SetStatusText(_("Cancelling fetch..."), 3);
+            grid_data->cancelFetchAll();
+            UpdateWindowUI(wxUPDATE_UI_FROMIDLE);
+        }
         return;
+    }
 
     // If a graceful cancel (fb_cancel_raise) was already requested and the
     // engine is still blocked (e.g. inside an uninterruptible sort/DISTINCT
@@ -4061,7 +4097,7 @@ bool ExecuteSqlFrame::execute(wxString sql, const wxString& terminator,
     if (grid_data && grid_data->getDataGridTable())
     {
         grid_data->getDataGridTable()->stopBackgroundFilter();
-        grid_data->getDataGridTable()->stopBackgroundFetch();
+        grid_data->getDataGridTable()->stopBackgroundFetch(true);
     }
 
     if (!inParseStatementsM && !executionRunStartedM)
@@ -4383,10 +4419,25 @@ bool ExecuteSqlFrame::execute(wxString sql, const wxString& terminator,
         if (paramCount > 0)
         {
             //Insert parameters here:
-            InsertParametersDialog* id = new InsertParametersDialog(this, statementM,
+            InsertParametersDialog id(this, statementM,
                 databaseM, parameterSaveList, parameterSaveListOptionNull);
-            id->ShowModal();
-            waitForParameterInputTime = id->swWaitForParameterInputTime.Time();
+            int dlgRes = id.ShowModal();
+            waitForParameterInputTime = id.swWaitForParameterInputTime.Time();
+            if (id.isFetchAllRequested())
+                fetchAll = true;
+            if (dlgRes != wxID_OK)
+            {
+                wasCancelled = true;
+                splitScreen();
+                log(_("Statement execution cancelled by user."), ttError);
+                try { statementM->close(); } catch (...) {}
+                statementM = nullptr;
+                if (startedTransactionNow)
+                    rollbackTransaction();
+                statusbar_1->SetStatusText(_("Execution cancelled"), 3);
+                retval = false;
+                return retval;
+            }
         }
 
         int64_t profileSessionId = 0;
@@ -4764,7 +4815,7 @@ bool ExecuteSqlFrame::commitTransaction()
     if (grid_data && grid_data->getDataGridTable())
     {
         grid_data->getDataGridTable()->stopBackgroundFilter();
-        grid_data->getDataGridTable()->stopBackgroundFetch();
+        grid_data->getDataGridTable()->stopBackgroundFetch(true);
     }
     if (!isTransactionStarted())    // check
     {
@@ -4872,7 +4923,7 @@ bool ExecuteSqlFrame::rollbackTransaction()
     if (grid_data && grid_data->getDataGridTable())
     {
         grid_data->getDataGridTable()->stopBackgroundFilter();
-        grid_data->getDataGridTable()->stopBackgroundFetch();
+        grid_data->getDataGridTable()->stopBackgroundFetch(true);
     }
     if (!isTransactionStarted())    // check
     {
@@ -5097,15 +5148,65 @@ void ExecuteSqlFrame::OnGridInvalidateAttributeCache(wxCommandEvent& event)
 
 void ExecuteSqlFrame::OnGridRowCountChanged(wxCommandEvent& event)
 {
-    wxString s;
     long rowsFetched = event.GetExtraLong();
-    bool bgFetching = grid_data && grid_data->getDataGridTable()
-        && grid_data->getDataGridTable()->isBackgroundFetching();
-    if (bgFetching)
-        s.Printf(_("%ld row(s) fetched (fetching...)"), rowsFetched);
-    else
-        s.Printf(_("%ld row(s) fetched"), rowsFetched);
+    bool bgFetching = isGridBackgroundFetching();
+    wxString s = formatGridFetchStatusText(rowsFetched, bgFetching);
     statusbar_1->SetStatusText(s, 1);
+
+    if (bgFetching)
+    {
+        if (!bgFetchUiActiveM)
+        {
+            bgFetchUiActiveM = true;
+            bgFetchCancelledM = false;
+            if (!isExecutingM && statusbar_1)
+                statusBeforeBgFetchM = statusbar_1->GetStatusText(3);
+        }
+        if (!isExecutingM)
+        {
+            if (statusbar_1)
+                statusbar_1->SetStatusText(s, 3);
+            if (button_status_cancel)
+            {
+                positionStatusBarCancelButton();
+                button_status_cancel->SetLabel(_("Cancel"));
+                button_status_cancel->Enable(true);
+                button_status_cancel->Show();
+            }
+            UpdateWindowUI(wxUPDATE_UI_FROMIDLE);
+        }
+    }
+    else if (bgFetchUiActiveM)
+    {
+        bgFetchUiActiveM = false;
+        bool wasCancelled = bgFetchCancelledM;
+        bgFetchCancelledM = false;
+        if (!isExecutingM)
+        {
+            if (button_status_cancel)
+                button_status_cancel->Hide();
+            if (statusbar_1)
+            {
+                if (wasCancelled)
+                {
+                    statusbar_1->SetStatusText(
+                        wxString::Format(_("Fetch stopped (%ld row(s) loaded)"), rowsFetched), 3);
+                }
+                else if (inTransactionM)
+                {
+                    wxString il = isolationLevelToString(transactionIsolationLevelM);
+                    statusbar_1->SetStatusText(
+                        wxString::Format(_("Transaction started (%s)"), il.c_str()), 3);
+                }
+                else
+                {
+                    statusbar_1->SetStatusText(statusBeforeBgFetchM, 3);
+                }
+            }
+            UpdateWindowUI(wxUPDATE_UI_FROMIDLE);
+        }
+    }
+
     updateFilterCountLabel();
 
     // TODO: we could make some bool flag, so that this happens only once per execute()

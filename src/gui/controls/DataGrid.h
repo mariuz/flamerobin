@@ -30,6 +30,8 @@
 
 #include <vector>
 
+#include "gui/controls/DataGridFilterUtils.h"
+
 class DataGridTable;
 
 BEGIN_DECLARE_EVENT_TYPES()
@@ -45,7 +47,9 @@ private:
     enum { TIMER_ID = 3333, FETCH_TIMER_ID = 3334 };
     bool calculateSumM;
     bool idleConnectedM = false;
+    AsyncCursorToEndTracker cursorToEndTrackerM;
 
+    void completeBackgroundFetchUI();
     void copyToClipboard(const wxString cbText);
     void disableIdleFetch();
     void extendSelection(int direction);

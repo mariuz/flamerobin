@@ -393,6 +393,42 @@ int main()
             "250-row + 100ms batching flushes progressive batches to UI") && ok;
     }
 
+    // Test 8: Regression test for Issue #779 comment 7303906269:
+    // - Front-loaded status bar text ("Fetching rows... (1500 loaded)") so narrow
+    //   status panes never clip the active progress state, transitioning cleanly to
+    //   "6236 row(s) fetched" only once background fetching finishes.
+    // - Non-blocking Ctrl+End AsyncCursorToEndTracker moves cursor to the end row
+    //   when background fetch finishes, and clears cleanly if cancelled or reset.
+    {
+        ok = check(formatGridFetchStatusText(1500, true) == "Fetching rows... (1500 loaded)",
+            "Active background fetch formats front-loaded progress string") && ok;
+        ok = check(formatGridFetchStatusText(6236, false) == "6236 row(s) fetched",
+            "Completed fetch formats final row count string") && ok;
+
+        AsyncCursorToEndTracker endTracker;
+        ok = check(!endTracker.isPending(),
+            "AsyncCursorToEndTracker is initially idle") && ok;
+        ok = check(!endTracker.consumeShouldMoveToEnd(6236, 5),
+            "Idle tracker does not move cursor on ordinary background fetch completion") && ok;
+
+        // Ctrl+End requests move-to-end; completion consumes it exactly once.
+        endTracker.requestMoveToEnd();
+        ok = check(endTracker.isPending(),
+            "Ctrl+End marks cursor move-to-end pending") && ok;
+        ok = check(endTracker.consumeShouldMoveToEnd(6236, 5),
+            "Completion after Ctrl+End moves cursor to last row") && ok;
+        ok = check(!endTracker.isPending(),
+            "Pending flag cleared after moving cursor to end") && ok;
+        ok = check(!endTracker.consumeShouldMoveToEnd(6236, 5),
+            "Subsequent idle/timer pass does not re-jump cursor") && ok;
+
+        // Cancelling fetch or clearing table resets pending Ctrl+End jump.
+        endTracker.requestMoveToEnd();
+        endTracker.clear();
+        ok = check(!endTracker.consumeShouldMoveToEnd(1500, 5),
+            "Cancelled Ctrl+End fetch does not jump cursor") && ok;
+    }
+
     std::cout << "DataGrid Large Fetch Regression Tests completed: "
               << (ok ? "ALL PASSED" : "SOME FAILED") << "\n";
     return ok ? 0 : 1;

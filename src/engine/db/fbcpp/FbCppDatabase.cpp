@@ -22,6 +22,7 @@
 */
 
 #include "engine/db/fbcpp/FbCppDatabase.h"
+#include "engine/db/fbcpp/FbCppInfoBuffer.h"
 #include "engine/db/fbcpp/FbCppTransaction.h"
 #include "engine/db/fbcpp/FbCppStatement.h"
 #include "engine/db/fbcpp/FbCppBlob.h"
@@ -244,6 +245,7 @@ int FbCppDatabase::getDialect()
     fbcpp::impl::StatusWrapper status(client);
     unsigned char item = isc_info_db_sql_dialect;
     unsigned char buffer[16];
+    memset(buffer, isc_info_end, sizeof(buffer));
 
     try
     {
@@ -253,11 +255,9 @@ int FbCppDatabase::getDialect()
 
         if (buffer[0] == isc_info_db_sql_dialect)
         {
-            int len = buffer[1] | (buffer[2] << 8);
-            if (len == 1)
-                return buffer[3];
-            if (len == 4)
-                return buffer[3] | (buffer[4] << 8) | (buffer[5] << 16) | (buffer[6] << 24);
+            uint32_t len = fbcpp_info::readUInt16LE(&buffer[1]);
+            if ((len == 1 || len == 4) && 3 + len <= sizeof(buffer))
+                return static_cast<int>(fbcpp_info::readVarIntLE(&buffer[3], len));
         }
     }
     catch (...)
@@ -333,6 +333,7 @@ std::string FbCppDatabase::getEngineVersion()
     fbcpp::impl::StatusWrapper status(client);
     unsigned char item = isc_info_version;
     unsigned char buffer[256];
+    memset(buffer, isc_info_end, sizeof(buffer));
 
     try
     {
@@ -342,8 +343,9 @@ std::string FbCppDatabase::getEngineVersion()
 
         if (buffer[0] == isc_info_version)
         {
-            int len = buffer[1] | (buffer[2] << 8);
-            return std::string((char*)&buffer[3], len);
+            uint32_t len = fbcpp_info::readUInt16LE(&buffer[1]);
+            if (3 + len <= sizeof(buffer))
+                return std::string(reinterpret_cast<const char*>(&buffer[3]), len);
         }
     }
     catch (...)
@@ -491,41 +493,40 @@ void FbCppDatabase::getInfo(DatabaseInfoData* data)
         isc_info_num_buffers,
         isc_info_set_page_buffers
     };
-    unsigned char buffer[1024];
-    attachmentM->getHandle()->getInfo(&status, sizeof(items), items, sizeof(buffer), buffer);
-    if (!(status.getState() & Firebird::IStatus::STATE_ERRORS))
+    std::vector<unsigned char> buffer = fbcpp_info::queryInfoBuffer(
+        [&](unsigned char* bufPtr, unsigned bufLen) {
+            try
+            {
+                status.init();
+                attachmentM->getHandle()->getInfo(&status, sizeof(items), items, bufLen, bufPtr);
+                return !(status.getState() & Firebird::IStatus::STATE_ERRORS);
+            }
+            catch (...)
+            {
+                return false;
+            }
+        },
+        1024, 64 * 1024);
+    if (!buffer.empty())
     {
-        unsigned char* p = buffer;
-        while (*p != isc_info_end && p < buffer + sizeof(buffer))
-        {
-            unsigned char item = *p++;
-            unsigned short len = p[0] | (p[1] << 8);
-            p += 2;
-            int64_t value = 0;
-            if (len == 1) value = *p;
-            else if (len == 2) value = p[0] | (p[1] << 8);
-            else if (len == 4) value = p[0] | (p[1] << 8) | (p[2] << 16) | (p[3] << 24);
-            else if (len == 8) value = (int64_t)p[0] | ((int64_t)p[1] << 8) | ((int64_t)p[2] << 16) | ((int64_t)p[3] << 24)
-                                    | ((int64_t)p[4] << 32) | ((int64_t)p[5] << 40) | ((int64_t)p[6] << 48) | ((int64_t)p[7] << 56);
-
-            if (item == isc_info_ods_version) data->ods = (int)value;
-            else if (item == isc_info_ods_minor_version) data->odsMinor = (int)value;
-            else if (item == isc_info_page_size) data->pageSize = (int)value;
-            else if (item == isc_info_allocation) data->pages = (int)value;
-            else if (item == isc_info_db_read_only) data->readOnly = (value != 0);
-            else if (item == isc_info_oldest_transaction) data->oldestTransaction = (int)value;
-            else if (item == isc_info_oldest_active) data->oldestActiveTransaction = (int)value;
-            else if (item == isc_info_oldest_snapshot) data->oldestSnapshot = (int)value;
-            else if (item == isc_info_next_transaction) data->nextTransaction = (int)value;
-            else if (item == fb_info_crypt_state) data->cryptState = (int)value;
-            else if (item == isc_info_forced_writes) data->forcedWrites = (value != 0);
-            else if (item == isc_info_no_reserve) data->reserve = (value == 0); // 0 means reserve space is ON
-            else if (item == isc_info_sweep_interval) data->sweep = (int)value;
-            else if (item == isc_info_set_page_buffers) data->buffers = (int)value;
-            else if (item == isc_info_num_buffers && data->buffers == 0) data->buffers = (int)value;
-
-            p += len;
-        }
+        fbcpp_info::parseScalarItems(buffer,
+            [&](unsigned char item, uint32_t /*len*/, const unsigned char* /*p*/, int64_t value) {
+                if (item == isc_info_ods_version) data->ods = (int)value;
+                else if (item == isc_info_ods_minor_version) data->odsMinor = (int)value;
+                else if (item == isc_info_page_size) data->pageSize = (int)value;
+                else if (item == isc_info_allocation) data->pages = (int)value;
+                else if (item == isc_info_db_read_only) data->readOnly = (value != 0);
+                else if (item == isc_info_oldest_transaction) data->oldestTransaction = (int)value;
+                else if (item == isc_info_oldest_active) data->oldestActiveTransaction = (int)value;
+                else if (item == isc_info_oldest_snapshot) data->oldestSnapshot = (int)value;
+                else if (item == isc_info_next_transaction) data->nextTransaction = (int)value;
+                else if (item == fb_info_crypt_state) data->cryptState = (int)value;
+                else if (item == isc_info_forced_writes) data->forcedWrites = (value != 0);
+                else if (item == isc_info_no_reserve) data->reserve = (value == 0); // 0 means reserve space is ON
+                else if (item == isc_info_sweep_interval) data->sweep = (int)value;
+                else if (item == isc_info_set_page_buffers) data->buffers = (int)value;
+                else if (item == isc_info_num_buffers && data->buffers == 0) data->buffers = (int)value;
+            });
     }
 
     // Get active transactions (current connection)
@@ -582,31 +583,30 @@ void FbCppDatabase::getStatistics(int* fetch, int* mark, int* read, int* write, 
         isc_info_writes,
         isc_info_current_memory
     };
-    unsigned char buffer[256];
-    attachmentM->getHandle()->getInfo(&status, sizeof(items), items, sizeof(buffer), buffer);
-    if (!(status.getState() & Firebird::IStatus::STATE_ERRORS))
+    std::vector<unsigned char> buffer = fbcpp_info::queryInfoBuffer(
+        [&](unsigned char* bufPtr, unsigned bufLen) {
+            try
+            {
+                status.init();
+                attachmentM->getHandle()->getInfo(&status, sizeof(items), items, bufLen, bufPtr);
+                return !(status.getState() & Firebird::IStatus::STATE_ERRORS);
+            }
+            catch (...)
+            {
+                return false;
+            }
+        },
+        256, 16 * 1024);
+    if (!buffer.empty())
     {
-        unsigned char* p = buffer;
-        while (*p != isc_info_end && p < buffer + sizeof(buffer))
-        {
-            unsigned char item = *p++;
-            unsigned short len = p[0] | (p[1] << 8);
-            p += 2;
-            int64_t value = 0;
-            if (len == 1) value = *p;
-            else if (len == 2) value = p[0] | (p[1] << 8);
-            else if (len == 4) value = p[0] | (p[1] << 8) | (p[2] << 16) | (p[3] << 24);
-            else if (len == 8) value = (int64_t)p[0] | ((int64_t)p[1] << 8) | ((int64_t)p[2] << 16) | ((int64_t)p[3] << 24)
-                                    | ((int64_t)p[4] << 32) | ((int64_t)p[5] << 40) | ((int64_t)p[6] << 48) | ((int64_t)p[7] << 56);
-
-            if (item == isc_info_fetches && fetch) *fetch = (int)value;
-            else if (item == isc_info_marks && mark) *mark = (int)value;
-            else if (item == isc_info_reads && read) *read = (int)value;
-            else if (item == isc_info_writes && write) *write = (int)value;
-            else if (item == isc_info_current_memory && mem) *mem = (int)value;
-
-            p += len;
-        }
+        fbcpp_info::parseScalarItems(buffer,
+            [&](unsigned char item, uint32_t /*len*/, const unsigned char* /*p*/, int64_t value) {
+                if (item == isc_info_fetches && fetch) *fetch = fbcpp_info::clampToInt(value);
+                else if (item == isc_info_marks && mark) *mark = fbcpp_info::clampToInt(value);
+                else if (item == isc_info_reads && read) *read = fbcpp_info::clampToInt(value);
+                else if (item == isc_info_writes && write) *write = fbcpp_info::clampToInt(value);
+                else if (item == isc_info_current_memory && mem) *mem = fbcpp_info::clampToInt(value);
+            });
     }
 }
 
@@ -632,35 +632,22 @@ void FbCppDatabase::getCounts(int* ins, int* upd, int* del, int* ridx, int* rseq
         isc_info_read_idx_count,
         isc_info_read_seq_count
     };
-    unsigned char buffer[1024];
-    attachmentM->getHandle()->getInfo(&status, sizeof(items), items, sizeof(buffer), buffer);
-    if (!(status.getState() & Firebird::IStatus::STATE_ERRORS))
-    {
-        unsigned char* p = buffer;
-        while (*p != isc_info_end && p < buffer + sizeof(buffer))
-        {
-            unsigned char item = *p++;
-            unsigned short len = p[0] | (p[1] << 8);
-            p += 2;
-            
-            int total = 0;
-            unsigned char* end_ptr = p + len;
-            while (p + 6 <= end_ptr)
+    std::vector<unsigned char> buffer = fbcpp_info::queryInfoBuffer(
+        [&](unsigned char* bufPtr, unsigned bufLen) {
+            try
             {
-                int val = p[2] | (p[3] << 8) | (p[4] << 16) | (p[5] << 24);
-                total += val;
-                p += 6;
+                status.init();
+                attachmentM->getHandle()->getInfo(&status, sizeof(items), items, bufLen, bufPtr);
+                return !(status.getState() & Firebird::IStatus::STATE_ERRORS);
             }
-
-            if (item == isc_info_insert_count && ins) *ins = total;
-            else if (item == isc_info_update_count && upd) *upd = total;
-            else if (item == isc_info_delete_count && del) *del = total;
-            else if (item == isc_info_read_idx_count && ridx) *ridx = total;
-            else if (item == isc_info_read_seq_count && rseq) *rseq = total;
-
-            p = end_ptr;
-        }
-    }
+            catch (...)
+            {
+                return false;
+            }
+        },
+        8192, 4 * 1024 * 1024);
+    if (!buffer.empty())
+        fbcpp_info::parseRelationCounts(buffer, ins, upd, del, ridx, rseq);
 }
 
 void FbCppDatabase::getDetailedCounts(std::map<int, CountInfo>& counts)
@@ -681,36 +668,22 @@ void FbCppDatabase::getDetailedCounts(std::map<int, CountInfo>& counts)
         isc_info_read_idx_count,
         isc_info_read_seq_count
     };
-    unsigned char buffer[2048];
-    attachmentM->getHandle()->getInfo(&status, sizeof(items), items, sizeof(buffer), buffer);
-    if (!(status.getState() & Firebird::IStatus::STATE_ERRORS))
-    {
-        unsigned char* p = buffer;
-        while (*p != isc_info_end && p < buffer + sizeof(buffer))
-        {
-            unsigned char item = *p++;
-            unsigned short len = p[0] | (p[1] << 8);
-            p += 2;
-            
-            unsigned char* end_ptr = p + len;
-            while (p + 6 <= end_ptr)
+    std::vector<unsigned char> buffer = fbcpp_info::queryInfoBuffer(
+        [&](unsigned char* bufPtr, unsigned bufLen) {
+            try
             {
-                int relId = p[0] | (p[1] << 8);
-                int val = p[2] | (p[3] << 8) | (p[4] << 16) | (p[5] << 24);
-
-                CountInfo& info = counts[relId];
-                if (item == isc_info_insert_count) info.inserts = val;
-                else if (item == isc_info_update_count) info.updates = val;
-                else if (item == isc_info_delete_count) info.deletes = val;
-                else if (item == isc_info_read_idx_count) info.readIndex = val;
-                else if (item == isc_info_read_seq_count) info.readSequence = val;
-
-                p += 6;
+                status.init();
+                attachmentM->getHandle()->getInfo(&status, sizeof(items), items, bufLen, bufPtr);
+                return !(status.getState() & Firebird::IStatus::STATE_ERRORS);
             }
-
-            p = end_ptr;
-        }
-    }
+            catch (...)
+            {
+                return false;
+            }
+        },
+        8192, 4 * 1024 * 1024);
+    if (!buffer.empty())
+        fbcpp_info::parseDetailedRelationCounts(buffer, counts);
 }
 
 void FbCppDatabase::getCompiledStatementInfo(std::vector<CompiledStatementInfo>& statements)

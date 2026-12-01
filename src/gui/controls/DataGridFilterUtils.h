@@ -24,6 +24,7 @@
 #ifndef FR_DATAGRIDFILTERUTILS_H
 #define FR_DATAGRIDFILTERUTILS_H
 
+#include <wx/intl.h>
 #include <wx/string.h>
 
 #include <atomic>
@@ -158,6 +159,38 @@ public:
         }
 
         return loadedRowCount + kBatchSize;
+    }
+};
+
+// Formats live row-fetch progress vs completed fetch status for status bar (#779).
+// Keeps "Fetching rows..." at the front so narrow status panes never clip the
+// active progress indicator.
+inline wxString formatGridFetchStatusText(long rowsFetched, bool isBackgroundFetching)
+{
+    if (isBackgroundFetching)
+        return wxString::Format(_("Fetching rows... (%ld loaded)"), rowsFetched);
+    return wxString::Format(_("%ld row(s) fetched"), rowsFetched);
+}
+
+// Tracks whether an asynchronous Ctrl+End fetch-all request should jump the grid
+// cursor to the final row upon completion, while clearing cleanly on cancel or
+// table reset (#779).
+class AsyncCursorToEndTracker
+{
+private:
+    bool pendingM = false;
+
+public:
+    void requestMoveToEnd() noexcept { pendingM = true; }
+    void clear() noexcept { pendingM = false; }
+    bool isPending() const noexcept { return pendingM; }
+
+    bool consumeShouldMoveToEnd(int numRows, int numCols) noexcept
+    {
+        if (!pendingM)
+            return false;
+        pendingM = false;
+        return numRows > 0 && numCols > 0;
     }
 };
 
