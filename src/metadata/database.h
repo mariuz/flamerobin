@@ -1,5 +1,5 @@
 /*
-  Copyright (c) 2004-2022 The FlameRobin Development Team
+  Copyright (c) 2004-2026 The FlameRobin Development Team
 
   Permission is hereby granted, free of charge, to any person obtaining
   a copy of this software and associated documentation files (the
@@ -420,8 +420,9 @@ public:
     void setCryptKeyData(const wxString& value);
     wxString getEnvironmentProfile() const;
     void setEnvironmentProfile(const wxString& profile);
-    wxColour getEnvironmentColor() const;
     bool isProductionEnvironment() const;
+    bool isStagingEnvironment() const;
+    const wxString getEnvironmentSuffix() const;
     virtual const wxString getTypeName() const;
     ServerPtr getServer() const;
     void setServer(ServerPtr server);
