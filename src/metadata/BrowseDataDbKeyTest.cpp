@@ -956,9 +956,10 @@ bool runLiveFirebirdTests(const wxString& browseTemplate, const char* serverEnv)
     DatabasePtr db = std::make_shared<Database>();
     db->setServer(server);
     db->setPath(dbFile);
-    db->setUsername(std::getenv("ISC_USER") ? wxString::FromUTF8(std::getenv("ISC_USER")) : "SYSDBA");
-    wxString password = std::getenv("ISC_PASSWORD")
-        ? wxString::FromUTF8(std::getenv("ISC_PASSWORD")) : "masterkey";
+    char* iscUser = std::getenv("ISC_USER");
+    db->setUsername(wxString::FromUTF8(iscUser ? iscUser : "SYSDBA"));
+    char* iscPassword = std::getenv("ISC_PASSWORD");
+    wxString password = wxString(iscPassword ? iscPassword : "masterkey");
     db->setRawPassword(password);
     db->setConnectionCharset("UTF8");
 
