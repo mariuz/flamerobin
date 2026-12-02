@@ -1298,7 +1298,7 @@ add_executable(about_box_plugins_test
     ${SOURCEDIR}/gui/AboutBoxPluginsTest.cpp
     ${SOURCEDIR}/gui/AboutBoxPlugins.cpp
 )
-target_link_libraries(about_box_plugins_test ${wxWidgets_LIBRARIES} ${FR_LIBS})
+target_link_libraries(about_box_plugins_test ${wxWidgets_LIBRARIES} ${FR_LIBS} fb-cpp::fb-cpp)
 add_test(NAME about_box_plugins_test COMMAND about_box_plugins_test)
 
 add_executable(data_grid_octets_test
