@@ -1458,6 +1458,9 @@ void Database::connect(const wxString& password, ProgressIndicator* indicator)
             {
                 disconnect();
             }
+
+            if (ServerPtr s = getServer())
+                s->notifyObservers();
             notifyObservers();
         }
     }
@@ -1868,11 +1871,8 @@ void Database::setDisconnected()
     collationsM.reset();
     clearTimezones(true);
 
-    if (config().get("HideDisconnectedDatabases", false))
-    {
-        if (ServerPtr s = getServer())
-            s->notifyObservers();
-    }
+    if (ServerPtr s = getServer())
+        s->notifyObservers();
     notifyObservers();
 }
 

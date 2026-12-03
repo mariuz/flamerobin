@@ -108,6 +108,14 @@
             <default>1</default>
             <related /><!-- this moves the checkbox closer to the previous one -->
         </setting>
+
+        <setting type="checkbox">
+            <caption>Show the number of all connected/all databases for server nodes</caption>
+            <description>If checked the number of connected databases and the number of all registered databases on this server will be shown in the node text</description>
+            <key>ShowConnectedAllDatabaseCountInTree</key>
+            <default>0</default>
+        </setting>
+
         <setting type="checkbox">
             <caption>Show all indices in one node in tree</caption>
             <description>If checked the all indices will be shown in one node in the tree by default (can be overridden per database)</description>
@@ -119,18 +127,21 @@
             <description>If checked the system indices will be shown in the tree by default (can be overridden per database)</description>
             <key>ShowSystemIndices</key>
             <default>0</default>
+            <related /><!-- this moves the checkbox closer to the previous one -->
         </setting>
-        <!--<setting type="checkbox">
+        <setting type="checkbox">
             <caption>Show system characterset in tree</caption>
             <description>If checked the system CharacterSet will be shown in the tree by default (can be overridden per database)</description>
             <key>ShowSystemCharacterSet</key>
             <default>0</default>
+            <related /><!-- this moves the checkbox closer to the previous one -->
         </setting> -->
         <setting type="checkbox">
             <caption>Show system domains in tree</caption>
             <description>If checked the system domains will be shown in the tree by default (can be overridden per database)</description>
             <key>ShowSystemDomains</key>
             <default>0</default>
+            <related /><!-- this moves the checkbox closer to the previous one -->
         </setting>
         <setting type="checkbox">
             <caption>Show system packages in tree (Firebird 3.0 and later)</caption>
