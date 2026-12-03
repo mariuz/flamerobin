@@ -517,7 +517,7 @@ void PrefDlgStyleSetting::loadStylers(const wxString& styleFileName)
     }
 
     stylersListBoxM->Select(0);
-    loadStyles(stylersListBoxM->GetString(stylersListBoxM->GetSelection()));
+    loadStyles(stylersListBoxM->GetStringSelection());
 
 }
 
@@ -540,14 +540,14 @@ void PrefDlgStyleSetting::loadStyles(const wxString& language)
         }
     }
     styleListBoxM->Select(0);
-    loadStyle(styleListBoxM->GetString(styleListBoxM->GetSelection()));
+    loadStyle(styleListBoxM->GetStringSelection());
 
 }
 
 void PrefDlgStyleSetting::loadStyle(const wxString& styleName)
 {
 
-    FRStyle* style = getStyleManager().getStylerByDesc(stylersListBoxM->GetString(stylersListBoxM->GetSelection()))->getStyleByName(styleName);
+    FRStyle* style = getStyleManager().getStylerByDesc(stylersListBoxM->GetStringSelection())->getStyleByName(styleName);
 
     wxString fontName = style->getFontName();
     fontNameComboBoxM->SetSelection(fontNameComboBoxM->FindString(fontName));
@@ -566,12 +566,14 @@ void PrefDlgStyleSetting::loadStyle(const wxString& styleName)
 
 void PrefDlgStyleSetting::saveStyle(const wxString& styleName)
 {
-    FRStyle* style = getStyleManager().getStylerByDesc(stylersListBoxM->GetString(stylersListBoxM->GetSelection()))->getStyleByName(styleName);
+    FRStyle* style = getStyleManager().getStylerByDesc(stylersListBoxM->GetStringSelection())->getStyleByName(styleName);
 
     int i = fontNameComboBoxM->GetSelection();
-    if (i>0)
-        style->setFontName(fontNameComboBoxM->GetString(fontNameComboBoxM->GetSelection()));
-    style->setFontSize(atoi(fontSizeComboBoxM->GetString(fontSizeComboBoxM->GetSelection()).ToStdString().c_str()));
+    if (i > 0)
+        style->setFontName(fontNameComboBoxM->GetStringSelection());
+    i = fontSizeComboBoxM->GetSelection();
+    if (i > 0)
+        style->setFontSize(wxAtoi(fontSizeComboBoxM->GetStringSelection()));
 
     style->setfgColor(foregroundPickerM->GetColour());
     style->setbgColor(backgroundPickerM->GetColour());
@@ -599,17 +601,17 @@ void PrefDlgStyleSetting::OnSelectFileComboBox(wxCommandEvent& /*event*/)
 
 void PrefDlgStyleSetting::OnSelectStylersListBox(wxCommandEvent& /*event*/)
 {
-    loadStyles(stylersListBoxM->GetString(stylersListBoxM->GetSelection()));
+    loadStyles(stylersListBoxM->GetStringSelection());
 }
 
 void PrefDlgStyleSetting::OnSelectStyleListBox(wxCommandEvent& /*event*/)
 {
-    loadStyle(styleListBoxM->GetString(styleListBoxM->GetSelection()));
+    loadStyle(styleListBoxM->GetStringSelection());
 }
 
 void PrefDlgStyleSetting::OnChangeStyle(wxCommandEvent& /*event*/)
 {
-    saveStyle(styleListBoxM->GetString(styleListBoxM->GetSelection()));
+    saveStyle(styleListBoxM->GetStringSelection());
 }
 
 
