@@ -3080,19 +3080,25 @@ DatabaseSecurityStatus Database::getSecurityProtocolStatus()
             auto tr = dalDb->createTransaction();
             tr->start();
             auto st = dalDb->createStatement(tr);
-            st->prepare("SELECT MON$REMOTE_PROTOCOL, MON$REMOTE_ADDRESS, MON$WIRE_CRYPT, MON$AUTH_METHOD "
-                        "FROM MON$ATTACHMENTS WHERE MON$ATTACHMENT_ID = CURRENT_ATTACHMENT;");
+
+            std::string stmt = "SELECT MON$REMOTE_PROTOCOL, MON$REMOTE_ADDRESS, ";
+            stmt += getODSVersion().isFB40OrHigher() ? "MON$WIRE_CRYPT_PLUGIN" : "NULL";
+            stmt += ", ";
+            stmt += getODSVersion().isFB30OrHigher() ? "MON$AUTH_METHOD" : "NULL";
+            stmt += " FROM MON$ATTACHMENTS WHERE MON$ATTACHMENT_ID = CURRENT_CONNECTION;";
+
+            st->prepare(stmt);
             st->execute();
             if (st->fetch())
             {
-                if (!st->isNull(0)) status.remoteProtocol = wxString::FromUTF8(st->getString(0).c_str());
-                if (!st->isNull(1)) status.remoteAddress = wxString::FromUTF8(st->getString(1).c_str());
+                if (!st->isNull(0))
+                    status.remoteProtocol = wxString::FromUTF8(st->getString(0).c_str());
+                if (!st->isNull(1))
+                    status.remoteAddress = wxString::FromUTF8(st->getString(1).c_str());
                 if (!st->isNull(2))
-                {
-                    bool crypt = st->getBool(2);
-                    status.wireEncryption = crypt ? _("Enabled") : _("Disabled");
-                }
-                if (!st->isNull(3)) status.authPlugin = wxString::FromUTF8(st->getString(3).c_str());
+                    status.wireEncryption = st->getString(2) != "" ? _("Enabled") : _("Disabled");
+                if (!st->isNull(3))
+                    status.authPlugin = wxString::FromUTF8(st->getString(3).c_str());
             }
             tr->commit();
         }
