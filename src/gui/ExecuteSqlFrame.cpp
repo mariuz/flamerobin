@@ -1,5 +1,5 @@
 /*
-  Copyright (c) 2004-2022 The FlameRobin Development Team
+  Copyright (c) 2004-2026 The FlameRobin Development Team
 
   Permission is hereby granted, free of charge, to any person obtaining
   a copy of this software and associated documentation files (the
@@ -859,6 +859,10 @@ void ExecuteSqlFrame::buildToolbar(CommandManager& cm)
 
     toolBarM->AddSeparator();
     choice_connection_switcher = new wxChoice(toolBarM, ID_choice_connection_switcher);
+    wxSize sz = choice_connection_switcher->GetSize();
+    // default width is too small for database descriptions
+    sz.Scale(2.5, 1.0);
+    choice_connection_switcher->SetSize(sz);
     toolBarM->AddControl(choice_connection_switcher, _("Database Connection"));
 
     toolBarM->AddSeparator();
@@ -1092,19 +1096,18 @@ void ExecuteSqlFrame::updateEnvironmentBanner()
     if (!databaseM || !panel_env_banner || !label_env_banner)
         return;
 
-    wxString env = databaseM->getEnvironmentProfile();
-    wxColour bgCol = databaseM->getEnvironmentColor();
-
-    if (env == "production")
+    if (databaseM->isProductionEnvironment())
     {
-        panel_env_banner->SetBackgroundColour(bgCol);
         label_env_banner->SetLabel(wxString::Format(_("[!] WARNING: PRODUCTION DATABASE (%s) - EXECUTE WITH CAUTION"), databaseM->getName_().c_str()));
+        panel_env_banner->SetBackgroundColour(wxColour(215, 45, 45));
+        panel_env_banner->Refresh();
         panel_env_banner->Show();
     }
-    else if (env == "staging")
+    else if (databaseM->isStagingEnvironment())
     {
-        panel_env_banner->SetBackgroundColour(bgCol);
         label_env_banner->SetLabel(wxString::Format(_("[STAGING] Database: %s"), databaseM->getName_().c_str()));
+        panel_env_banner->SetBackgroundColour(wxColour(230, 140, 0));
+        panel_env_banner->Refresh();
         panel_env_banner->Show();
     }
     else
@@ -3140,45 +3143,53 @@ void ExecuteSqlFrame::populateConnectionSwitcher()
     if (!choice_connection_switcher)
         return;
 
-    choice_connection_switcher->Clear();
-    availableDatabasesM.clear();
+    typedef std::pair<DatabasePtr, wxString> DbPtrLabelPair;
+    std::vector<DbPtrLabelPair> databasesWithLabels;
 
-    if (!databaseM || !databaseM->getServer())
-        return;
-
-    MetadataItem* parent = databaseM->getServer()->getParent();
-    Root* root = dynamic_cast<Root*>(parent);
-    if (!root)
-        return;
-
-    int selectedIdx = -1;
-    ServerPtrs servers(root->getServers());
-    for (ServerPtrs::iterator its = servers.begin(); its != servers.end(); ++its)
+    ServerPtr serverPtr = databaseM ? databaseM->getServer() : nullptr;
+    Root* root = serverPtr ? dynamic_cast<Root*>(serverPtr->getParent()) : nullptr;
+    if (root)
     {
-        DatabasePtrs databases((*its)->getDatabases());
-        for (DatabasePtrs::iterator itdb = databases.begin(); itdb != databases.end(); ++itdb)
-        {
-            DatabasePtr dbPtr = *itdb;
-            if (!dbPtr)
-                continue;
+        for (ServerPtr& s : root->getServers())
+            for (DatabasePtr& db : s->getDatabases())
+            {
+                if (!db)
+                    continue;
 
-            wxString label = dbPtr->getName_() + " (" + (*its)->getHostname() + ")";
-            wxString env = dbPtr->getEnvironmentProfile();
-            if (env == "production")
-                label += " [PROD]";
-            else if (env == "staging")
-                label += " [STAGING]";
-
-            choice_connection_switcher->Append(label);
-            availableDatabasesM.push_back(dbPtr);
-
-            if (dbPtr.get() == databaseM)
-                selectedIdx = (int)availableDatabasesM.size() - 1;
-        }
+                wxString label = db->getName_() + db->getEnvironmentSuffix() + " (" + s->getHostname() + ")";
+                databasesWithLabels.push_back(std::make_pair(db, label));
+            }
     }
 
-    if (selectedIdx >= 0)
-        choice_connection_switcher->SetSelection(selectedIdx);
+    availableDatabasesM.clear();
+    if (databasesWithLabels.empty())
+    {
+        choice_connection_switcher->Clear();
+    }
+    else
+    {
+        // sort pairs by label of database
+        std::sort(databasesWithLabels.begin(), databasesWithLabels.end(),
+            [](DbPtrLabelPair& p1, DbPtrLabelPair& p2) { return p1.second < p2.second; });
+
+        // get sorted vectors of databases and labels from sorted vector of pairs
+        wxArrayString labels;
+        int selectedIdx = -1;
+        for (auto& [db, label] : databasesWithLabels)
+        {
+            if (databaseM == db.get())
+                selectedIdx = labels.GetCount();
+
+            availableDatabasesM.push_back(db);
+            labels.push_back(label);
+        }
+
+        // update list of databases in the choice control (when necessary) and update selection
+        if (choice_connection_switcher->GetStrings() != labels)
+            choice_connection_switcher->Set(labels);
+        if (selectedIdx >= 0)
+            choice_connection_switcher->SetSelection(selectedIdx);
+    }
 }
 
 void ExecuteSqlFrame::OnConnectionSwitcherSelect(wxCommandEvent& WXUNUSED(event))
@@ -3220,17 +3231,11 @@ void ExecuteSqlFrame::OnConnectionSwitcherSelect(wxCommandEvent& WXUNUSED(event)
         }
     }
 
-    if (databaseM)
-        databaseM->detachObserver(this);
-
-    databasePtrM = newDbPtr;
-    databaseM = newDbPtr.get();
-
-    if (!databaseM->isConnected())
+    if (!newDbPtr->isConnected())
     {
         try
         {
-            databaseM->connect(databaseM->getRawPassword());
+            newDbPtr->connect(newDbPtr->getRawPassword());
         }
         catch (const std::exception& e)
         {
@@ -3240,7 +3245,16 @@ void ExecuteSqlFrame::OnConnectionSwitcherSelect(wxCommandEvent& WXUNUSED(event)
         }
     }
 
+    // calling detachObserver() on the current database will close the frame, so let's not do that 
+    Database* prevDatabase = databaseM;
+    databasePtrM = newDbPtr;
+    databaseM = newDbPtr.get();
+
+    if (prevDatabase)
+        prevDatabase->detachObserver(this);
     databaseM->attachObserver(this, false);
+
+    statusbar_1->SetStatusText(databaseM->getConnectionInfoString(), 0);
 
     updateEnvironmentBanner();
     setKeywords();
@@ -5296,7 +5310,11 @@ void ExecuteSqlFrame::OnSplitterUnsplit(wxSplitterEvent& WXUNUSED(event))
 void ExecuteSqlFrame::update()
 {
     if (databaseM && !databaseM->isConnected())
+    {
         Close();
+        return;
+    }
+    updateEnvironmentBanner();
     updateStatsHistoryTabVisibility();
     setupStyles();
 }
