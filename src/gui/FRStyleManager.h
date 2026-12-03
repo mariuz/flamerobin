@@ -69,7 +69,7 @@ public:
 
 
     FRStyles* getGlobalStyler() { return &globalStylerM; };
-    FRStylers getLexerStylers() { return stylersM; };
+    FRStylers& getLexerStylers() { return stylersM; };
     FRStyles* getStylerByName(wxString stylerName) { return stylerName == "Global Styles" ? getGlobalStyler() : getLexerStylers().getStylerByName(stylerName); };
     FRStyles* getStylerByDesc(wxString stylerDesc) { return stylerDesc == "Global Styles" ? getGlobalStyler() : getLexerStylers().getStylerByDesc(stylerDesc); };
 
