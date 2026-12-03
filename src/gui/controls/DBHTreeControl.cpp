@@ -83,6 +83,7 @@ private:
     int showComputedM;
     int showDomainsM;
     bool showOneNodeIndicesM;
+    bool showServerDatabaseCountM;
     bool showSystemDomainsM;
     bool showSystemIndicesM;
     bool showSystemPackagesM;
@@ -102,13 +103,13 @@ public:
 
     static DBHTreeConfigCache& get();
 
-    bool allowDnD() { return allowDragM; }
-    bool getHideDisconnectedDatabases()
-        { return hideDisconnectedDatabasesM; }
-    bool getShowColumnParamCount() { return showColumnParamCountM; }
-    bool getShowColumns() { return showColumnsM; }
-    bool getSortDatabases() { return sortDatabasesM; }
-    bool getSortServers() { return sortServersM; }
+    bool allowDnD() const { return allowDragM; }
+    bool getHideDisconnectedDatabases() const { return hideDisconnectedDatabasesM; }
+    bool getShowColumnParamCount() const { return showColumnParamCountM; }
+    bool getShowColumns() const { return showColumnsM; }
+    bool getShowServerDatabaseCount() const { return showServerDatabaseCountM; }
+    bool getSortDatabases() const { return sortDatabasesM; }
+    bool getSortServers() const { return sortServersM; }
 };
 
 DBHTreeConfigCache::DBHTreeConfigCache()
@@ -134,6 +135,8 @@ void DBHTreeConfigCache::loadFromConfig()
         cfg.get("HideDisconnectedDatabases", false));
     changes += setValue(showColumnParamCountM,
         cfg.get("ShowColumnAndParameterCountInTree", false));
+    changes += setValue(showServerDatabaseCountM,
+        cfg.get("ShowConnectedAllDatabaseCountInTree", false));
     changes += setValue(showColumnsM,
         cfg.get("ShowColumnsInTree", true));
     changes += setValue(sortDatabasesM,
@@ -787,10 +790,24 @@ void DBHTreeItemVisitor::visitRoot(Root& root)
 void DBHTreeItemVisitor::visitServer(Server& server)
 {
     setNodeProperties(&server, ART_Server);
+
+    // show number of (parameters?)connected) databases?
+    DatabasePtrs databases = server.getDatabases();
+    if (!databases.empty() && DBHTreeConfigCache::get().getShowServerDatabaseCount())
+    {
+        size_t countConnected = 0;
+        for (auto& db : databases)
+        {
+            if (db && db->isConnected())
+                ++countConnected;
+        }
+        nodeTextM += wxString::Format(" (%zu/%zu)", countConnected, databases.size());
+    }
+
     // make server node caption bold even if it has no registered databases
     nodeTextBoldM = true;
     // show Database nodes even though Server::getChildrenCount() returns 0
-    showChildrenM = true;
+    showChildrenM = !databases.empty();
     sortChildrenM = DBHTreeConfigCache::get().getSortDatabases();
     // update if settings change (sort databases?)
     nodeConfigSensitiveM = true;
