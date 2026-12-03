@@ -92,6 +92,7 @@ private:
     bool sortDatabasesM;
     bool sortServersM;
     bool sqlKeywordsUpperCaseM;
+    wxString treeFontDescriptionM;
     int treeObjectOrderM;
     template<typename T>
     unsigned setValue(T& field, T newValue);
@@ -110,6 +111,7 @@ public:
     bool getShowServerDatabaseCount() const { return showServerDatabaseCountM; }
     bool getSortDatabases() const { return sortDatabasesM; }
     bool getSortServers() const { return sortServersM; }
+    const wxString& getTreeFontDescription() const { return treeFontDescriptionM; }
 };
 
 DBHTreeConfigCache::DBHTreeConfigCache()
@@ -143,6 +145,8 @@ void DBHTreeConfigCache::loadFromConfig()
         cfg.get("OrderDatabasesInTree", true));
     changes += setValue(sortServersM,
         cfg.get("OrderServersInTree", true));
+    changes += setValue(treeFontDescriptionM,
+        cfg.get("TreeFont", wxString()));
     // these aren't surfaced by methods, but needed to cause observing tree
     // nodes to update themselves
     changes += setValue(showOneNodeIndicesM,
@@ -1493,7 +1497,7 @@ void DBHTreeControl::OnTreeItemExpanding(wxTreeEvent& event)
 
 DBHTreeControl::DBHTreeControl(wxWindow* parent, const wxPoint& pos,
         const wxSize& size, long style)
-    : wxTreeCtrl(parent, ID_tree_ctrl, pos, size, style), ConfigCache(config())
+    : wxTreeCtrl(parent, ID_tree_ctrl, pos, size, style), Observer()
 {
     allowContextMenuM = true;
 /*  FIXME: dows not play nice with wxGenericImageList...
@@ -1505,27 +1509,21 @@ DBHTreeControl::DBHTreeControl(wxWindow* parent, const wxPoint& pos,
     SetImageList(&DBHTreeImageList::get());
 
     defaultFontM = GetFont();
-    loadFromConfig();
+    DBHTreeConfigCache::get().attachObserver(this, true);
 }
 
-void DBHTreeControl::loadFromConfig()
+DBHTreeControl::~DBHTreeControl()
 {
-    applyFont(config().get("TreeFont", wxString()));
+    DBHTreeConfigCache::get().detachObserver(this);
 }
 
 void DBHTreeControl::update()
 {
-    ConfigCache::update();
-    // apply a changed tree font immediately, not on next use
-    loadFromConfig();
+    applyFont(DBHTreeConfigCache::get().getTreeFontDescription());
 }
 
 void DBHTreeControl::applyFont(const wxString& fontDesc)
 {
-    if (fontDesc == fontDescM)
-        return;
-    fontDescM = fontDesc;
-
     wxFont font;
     if (!fontDesc.empty())
         font.SetNativeFontInfo(fontDesc);

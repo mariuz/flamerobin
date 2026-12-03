@@ -321,10 +321,6 @@ void ConfigCache::ensureCacheValid()
     }
 }
 
-void ConfigCache::loadFromConfig()
-{
-}
-
 void ConfigCache::update()
 {
     // next call to ensureCacheValid() will reload the cached information

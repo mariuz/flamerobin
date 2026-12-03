@@ -31,7 +31,7 @@
 
 class MetadataItem;
 
-class DBHTreeControl: public wxTreeCtrl, public ConfigCache
+class DBHTreeControl: public wxTreeCtrl, public Observer
 {
 private:
     // recursive function used by selectMetadataItem
@@ -39,14 +39,12 @@ private:
     bool allowContextMenuM;
     // font used when no custom tree font is configured
     wxFont defaultFontM;
-    // native font description of the currently applied custom font
-    wxString fontDescM;
+    // set custom font if description is valid
     void applyFont(const wxString& fontDesc);
 
 protected:
     short m_spacing;    // fix wxWidgets bug (or lack of feature)
 
-    virtual void loadFromConfig();
     virtual void update();
 
 public:
@@ -80,6 +78,7 @@ public:
 
     DBHTreeControl(wxWindow* parent, const wxPoint& pos = wxDefaultPosition,
         const wxSize& size = wxDefaultSize, long style = wxTR_HAS_BUTTONS);
+    ~DBHTreeControl();
 
     DECLARE_EVENT_TABLE()
 };

@@ -161,15 +161,15 @@ FRConfig& config();
 // class ConfigCache
 // used to cache settings in a Config instance, observes the instance to
 // reload the information when necessary (reloads on-demand)
-class ConfigCache: public Observer
+class ConfigCache : public Observer
 {
 private:
     bool cacheValidM;
 protected:
     void ensureCacheValid();
-    virtual void loadFromConfig();
+    virtual void loadFromConfig() = 0;
     virtual void update();
-public:
+protected:
     ConfigCache(Config& config);
 };
 
