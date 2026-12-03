@@ -5623,16 +5623,19 @@ void ExecuteSqlFrame::updateFrameTitle()
         return;
     }
 
-    size_t p = text.find("@FR-TITLE@");
-    if (p != wxString::npos)
+    static const wxString Marker = wxString("@FR-TITLE@");
+    static const size_t MarkerLen = Marker.Length();
+
+    size_t p = text.find(Marker);
+    if (p != wxString::npos && text.Length() > p + MarkerLen)
     {
         size_t q = text.find("*/", p);
         if (q == wxString::npos)
             q = text.find_first_of("\n\r", p);
         if (q != wxString::npos)
-            SetTitle(text.substr(p+11, q - p - 11));
+            SetTitle(text.substr(p + MarkerLen, q - p - MarkerLen).Trim());
         else
-            SetTitle(text.substr(p+11));
+            SetTitle(text.substr(p + MarkerLen).Trim());
         return;
     }
 
