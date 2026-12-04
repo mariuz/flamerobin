@@ -2850,8 +2850,6 @@ void Database::loadDefaultTimezone()
         std::lock_guard<std::mutex> lock(timezoneDataMutexM);
         defaultTimezoneM.name.clear();
         defaultTimezoneM.id = 0;
-        databaseTimezoneM.name.clear();
-        databaseTimezoneM.id = 0;
         defaultTimezonesLoadedM = true;
         return;
     }
@@ -2880,30 +2878,6 @@ void Database::loadDefaultTimezone()
     {
     }
 
-    // Database Timezone
-    try
-    {
-        fr::IStatementPtr& st2 = loader->getStatement(
-            "select z.RDB$TIME_ZONE_ID, "
-            "       z.RDB$TIME_ZONE_NAME "
-            "from RDB$TIME_ZONES z "
-            "where z.RDB$TIME_ZONE_NAME = RDB$GET_CONTEXT('SYSTEM', 'DATABASE_TIMEZONE');");
-
-        st2->execute();
-        if (st2->fetch())
-        {
-            tzId = st2->getInt32(0);
-            tzName = st2->getString(1);
-
-            std::lock_guard<std::mutex> lock(timezoneDataMutexM);
-            databaseTimezoneM.id = tzId;
-            databaseTimezoneM.name = std2wxIdentifier(tzName, converter);
-        }
-    }
-    catch (...)
-    {
-    }
-
     {
         std::lock_guard<std::mutex> lock(timezoneDataMutexM);
         defaultTimezonesLoadedM = true;
@@ -2924,8 +2898,6 @@ void Database::clearTimezones(bool clearDefaultTimezone)
     {
         defaultTimezoneM.name.clear();
         defaultTimezoneM.id = 0;
-        databaseTimezoneM.name.clear();
-        databaseTimezoneM.id = 0;
         defaultTimezonesLoadedM = false;
     }
 }
@@ -3002,13 +2974,6 @@ TimezoneInfo Database::getDefaultTimezone()
     loadDefaultTimezone();
     std::lock_guard<std::mutex> lock(timezoneDataMutexM);
     return defaultTimezoneM;
-}
-
-TimezoneInfo Database::getDatabaseTimezone()
-{
-    loadDefaultTimezone();
-    std::lock_guard<std::mutex> lock(timezoneDataMutexM);
-    return databaseTimezoneM;
 }
 
 wxString Database::getTimezoneName(int timezone)
