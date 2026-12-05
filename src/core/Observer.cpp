@@ -74,11 +74,11 @@ Observer::~Observer()
     }
 }
 
-void Observer::doUpdate()
+void Observer::doUpdate(Subject* subject)
 {
     ObserverLocker lock(&updateLockM);
     if (updateLockM == 1)
-        update();
+        update(subject);
 }
 
 void Observer::addSubject(Subject* subject)
@@ -98,7 +98,7 @@ void Observer::removeSubject(Subject* subject)
     }
 }
 
-void Observer::subjectRemoved(Subject* /*subject*/)
+void Observer::subjectRemoved(Subject*)
 {
 }
 

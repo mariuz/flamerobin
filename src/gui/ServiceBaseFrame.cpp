@@ -192,7 +192,7 @@ void ServiceBaseFrame::layoutControls()
 
 }
 
-void ServiceBaseFrame::update()
+void ServiceBaseFrame::update(Subject*)
 {
     DatabasePtr db = getDatabase();
     if (db)

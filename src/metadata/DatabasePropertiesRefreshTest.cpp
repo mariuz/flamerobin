@@ -54,7 +54,7 @@ public:
     int updateCalls;
     TestPropertiesObserver() : updateCalls(0) {}
 
-    virtual void update() override
+    virtual void update(Subject*) override
     {
         ++updateCalls;
     }

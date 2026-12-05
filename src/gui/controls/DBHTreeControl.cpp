@@ -98,7 +98,7 @@ private:
     unsigned setValue(T& field, T newValue);
 protected:
     virtual void loadFromConfig();
-    virtual void update();
+    virtual void update(Subject* subject);
 public:
     DBHTreeConfigCache();
 
@@ -183,9 +183,9 @@ unsigned DBHTreeConfigCache::setValue(T& field, T newValue)
     return 1;
 }
 
-void DBHTreeConfigCache::update()
+void DBHTreeConfigCache::update(Subject* subject)
 {
-    ConfigCache::update();
+    ConfigCache::update(subject);
     // load changed settings immediately and notify observers 
     loadFromConfig();
 }
@@ -1055,7 +1055,7 @@ private:
     DBHTreeControl* treeM;
     MetadataItem* observedItemM;
 protected:
-    virtual void update() override;
+    virtual void update(Subject* subject) override;
     // Fix for issue #436: clear observedItemM when the subject (MetadataItem)
     // is destroyed (e.g. when a trigger is dropped via SQL).  Without this
     // override the pointer becomes dangling and causes a read-access violation
@@ -1189,7 +1189,7 @@ struct MetadataItemSorter
 
 //! parent nodes are responsible for "insert" / "delete"
 //! node is responsible for "update"
-void DBHTreeItemData::update()
+void DBHTreeItemData::update(Subject*)
 {
     wxTreeItemId id = GetId();
     if (!id.IsOk())
@@ -1520,7 +1520,7 @@ DBHTreeControl::~DBHTreeControl()
     DBHTreeConfigCache::get().detachObserver(this);
 }
 
-void DBHTreeControl::update()
+void DBHTreeControl::update(Subject*)
 {
     applyFont(DBHTreeConfigCache::get().getTreeFontDescription());
 }

@@ -47,9 +47,9 @@ private:
 
     // call doUpdate() instead of update() from Subject
     // to prevent recursive calls
-    void doUpdate();
+    void doUpdate(Subject* subject);
     // only Subject calls it, descending classes can still override it
-    virtual void update() = 0;
+    virtual void update(Subject* subject) = 0;
 public:
     Observer();
     virtual ~Observer();

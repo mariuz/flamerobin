@@ -33,7 +33,8 @@
 
 class MaintenanceThread;
 
-class MaintenanceFrame: public ServiceBaseFrame {
+class MaintenanceFrame: public ServiceBaseFrame
+{
     friend class MaintenanceThread;
 private:
     wxCheckBox* checkbox_sweep;

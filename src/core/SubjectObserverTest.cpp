@@ -96,14 +96,14 @@ public:
     }
 
 protected:
-    virtual void update() override
+    virtual void update(Subject*) override
     {
         ++updateCallCount;
     }
 
     // Correctly clears the raw pointer when the subject is removed/destroyed.
     // This is the fix for issue #436.
-    virtual void subjectRemoved(Subject* /*subject*/) override
+    virtual void subjectRemoved(Subject*) override
     {
         rawPtrM = nullptr;
         ++subjectRemovedCallCount;

@@ -45,7 +45,7 @@ private:
 protected:
     short m_spacing;    // fix wxWidgets bug (or lack of feature)
 
-    virtual void update();
+    virtual void update(Subject* subject);
 
 public:
     enum { ID_tree_ctrl = 101 };

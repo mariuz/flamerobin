@@ -5293,7 +5293,7 @@ void ExecuteSqlFrame::OnSplitterUnsplit(wxSplitterEvent& WXUNUSED(event))
     }
 }
 
-void ExecuteSqlFrame::update()
+void ExecuteSqlFrame::update(Subject*)
 {
     if (databaseM && !databaseM->isConnected())
         Close();

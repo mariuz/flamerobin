@@ -124,7 +124,7 @@ protected:
 private:
     // observer stuff
     virtual void subjectRemoved(Subject* subject);
-    virtual void update();
+    virtual void update(Subject* subject);
 public:
     DataGeneratorFrame(wxWindow* parent, Database* db);
     ~DataGeneratorFrame();

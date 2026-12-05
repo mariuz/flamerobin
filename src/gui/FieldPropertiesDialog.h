@@ -96,7 +96,7 @@ private:
 
     // observer stuff
     virtual void subjectRemoved(Subject* subject);
-    virtual void update();
+    virtual void update(Subject* subject);
 protected:
     virtual const wxString getName() const;
 public:

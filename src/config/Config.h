@@ -168,7 +168,7 @@ private:
 protected:
     void ensureCacheValid();
     virtual void loadFromConfig() = 0;
-    virtual void update();
+    virtual void update(Subject* subject);
 protected:
     ConfigCache(Config& config);
 };

@@ -134,7 +134,7 @@ void ReorderFieldsDialog::subjectRemoved(Subject* subject)
         Close();
 }
 
-void ReorderFieldsDialog::update()
+void ReorderFieldsDialog::update(Subject*)
 {
     wxArrayString colNames;
     colNames.Alloc(tableM->getColumnCount());
