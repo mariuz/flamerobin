@@ -36,6 +36,9 @@
 #if FB_CPP_USE_BOOST_DLL != 0
 #include <boost/dll.hpp>
 #endif
+#if defined(_MSC_VER) && defined(_DEBUG)
+#include <crtdbg.h>
+#endif
 
 #ifndef isc_dpb_owner
 #define isc_dpb_owner 102
@@ -52,19 +55,121 @@ extern "C" Firebird::IMaster* ISC_EXPORT fb_get_master_interface();
 namespace fr
 {
 
+namespace
+{
+#if defined(_MSC_VER) && defined(_DEBUG)
+// Firebird's fbclient.dll lazily allocates a process-lifetime Auth::RemoteGroup
+// singleton (three LibTomMath mp_int limb buffers: prime, generator, and k) on
+// the first SRP client authentication, and intentionally skips running
+// Firebird::InstanceControl::destructors() during Windows ExitProcess
+// (lpvReserved != NULL in DllMain).  When vcpkg builds Debug fbclient.dll
+// against ucrtbased.dll, those three intentional one-time allocations share the
+// EXE's CRT debug heap and would be reported as leaks on exit (issue #809).
+// Pre-warming the SRP plugin once inside this scope marks only that one-time
+// singleton as _IGNORE_BLOCK while keeping all real DAL allocations tracked.
+struct ScopedCrtIgnoreAllocations
+{
+    int prevFlags;
+    ScopedCrtIgnoreAllocations()
+        : prevFlags(_CrtSetDbgFlag(_CRTDBG_REPORT_FLAG))
+    {
+        _CrtSetDbgFlag(prevFlags & ~_CRTDBG_ALLOC_MEM_DF);
+    }
+    ~ScopedCrtIgnoreAllocations()
+    {
+        _CrtSetDbgFlag(prevFlags);
+    }
+};
+#endif
+} // namespace
+
 FbCppDatabase::FbCppDatabase()
 {
 }
 
+std::mutex FbCppDatabase::clientsMutexM;
 std::map<std::string, fbcpp::Client> FbCppDatabase::clientsM;
 
 bool FbCppDatabase::isClientInitialized()
 {
+    std::lock_guard<std::mutex> lock(clientsMutexM);
     return !clientsM.empty();
+}
+
+void FbCppDatabase::prewarmSrpClientSingleton(fbcpp::Client& client)
+{
+    class PrewarmClientBlock final
+        : public Firebird::IClientBlockImpl<PrewarmClientBlock, Firebird::CheckStatusWrapper>
+    {
+    public:
+        int release() override { return 1; }
+        void addRef() override {}
+        const char* getLogin() override { return "SYSDBA"; }
+        const char* getPassword() override { return "x"; }
+        const unsigned char* getData(unsigned* length) override
+        {
+            if (length)
+                *length = 0;
+            return nullptr;
+        }
+        void putData(Firebird::CheckStatusWrapper*, unsigned, const void*) override {}
+        Firebird::ICryptKey* newKey(Firebird::CheckStatusWrapper*) override { return nullptr; }
+        Firebird::IAuthBlock* getAuthBlock(Firebird::CheckStatusWrapper*) override { return nullptr; }
+    };
+
+    try
+    {
+        Firebird::IMaster* master = client.getMaster();
+        if (!master)
+            return;
+        Firebird::IPluginManager* pm = master->getPluginManager();
+        if (!pm)
+            return;
+
+        auto rawStatus = client.newStatus();
+        Firebird::CheckStatusWrapper status(rawStatus.get());
+        Firebird::IPluginSet* pluginSet = pm->getPlugins(
+            &status, Firebird::IPluginManager::TYPE_AUTH_CLIENT, "Srp256, Srp", nullptr);
+        if (!pluginSet)
+            return;
+
+        Firebird::IPluginBase* plugin = pluginSet->getPlugin(&status);
+        if (plugin)
+        {
+            PrewarmClientBlock cb;
+            auto* authClient = static_cast<Firebird::IClient*>(plugin);
+            authClient->authenticate(&status, &cb);
+            pm->releasePlugin(plugin);
+        }
+        pluginSet->release();
+    }
+    catch (...)
+    {
+    }
+}
+
+void FbCppDatabase::shutdownClients()
+{
+    std::lock_guard<std::mutex> lock(clientsMutexM);
+    for (auto& [libPath, client] : clientsM)
+    {
+        if (client.isValid())
+        {
+            try
+            {
+                client.shutdown();
+            }
+            catch (...)
+            {
+            }
+        }
+    }
+    clientsM.clear();
 }
 
 fbcpp::Client& FbCppDatabase::getClient(const std::string& clientLib)
 {
+    std::lock_guard<std::mutex> lock(clientsMutexM);
     // std::map keeps references to its elements valid, which matters because
     // attachments hold on to the client for as long as they live.
     auto it = clientsM.find(clientLib);
@@ -74,15 +179,29 @@ fbcpp::Client& FbCppDatabase::getClient(const std::string& clientLib)
 #if FB_CPP_USE_BOOST_DLL != 0
     if (!clientLib.empty())
     {
-        return clientsM.emplace(clientLib,
+        fbcpp::Client& client = clientsM.emplace(clientLib,
             fbcpp::Client(boost::dll::fs::path(clientLib))).first->second;
+#if defined(_MSC_VER) && defined(_DEBUG)
+        {
+            ScopedCrtIgnoreAllocations ignoreSrpSingleton;
+            prewarmSrpClientSingleton(client);
+        }
+#endif
+        return client;
     }
 #endif
 
     Firebird::IMaster* master = fb_get_master_interface();
     if (!master)
         throw std::runtime_error("Failed to get Firebird master interface");
-    return clientsM.emplace(clientLib, fbcpp::Client(master)).first->second;
+    fbcpp::Client& client = clientsM.emplace(clientLib, fbcpp::Client(master)).first->second;
+#if defined(_MSC_VER) && defined(_DEBUG)
+    {
+        ScopedCrtIgnoreAllocations ignoreSrpSingleton;
+        prewarmSrpClientSingleton(client);
+    }
+#endif
+    return client;
 }
 
 fbcpp::Client& FbCppDatabase::getClient()

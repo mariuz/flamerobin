@@ -41,6 +41,11 @@ void DatabaseFactory::setDefaultBackend(DatabaseBackend backend)
     defaultBackendM = backend;
 }
 
+void DatabaseFactory::shutdown()
+{
+    FbCppDatabase::shutdownClients();
+}
+
 IDatabasePtr DatabaseFactory::createDatabase(DatabaseBackend backend)
 {
     if (backend == DatabaseBackend::Default)

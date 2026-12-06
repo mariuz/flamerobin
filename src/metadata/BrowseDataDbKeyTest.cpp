@@ -1076,6 +1076,10 @@ IServicePtr DatabaseFactory::createService(DatabaseBackend)
 {
     return nullptr;
 }
+
+void DatabaseFactory::shutdown()
+{
+}
 } // namespace fr
 
 int main(int argc, char** argv)

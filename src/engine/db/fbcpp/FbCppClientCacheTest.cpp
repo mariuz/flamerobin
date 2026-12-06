@@ -41,7 +41,12 @@
 #endif
 #include <wx/filename.h>
 
+#include "engine/db/DatabaseFactory.h"
 #include "engine/db/fbcpp/FbCppDatabase.h"
+
+#if defined(_MSC_VER) && defined(_DEBUG)
+#include <crtdbg.h>
+#endif
 
 namespace
 {
@@ -74,8 +79,34 @@ std::string findOtherClientLibrary()
 
 int main()
 {
-    std::cout << "Running Firebird client cache tests (issue #721)...\n";
+    std::cout << "Running Firebird client cache tests (issue #721 & #809)...\n";
     bool ok = true;
+
+    const std::string other = findOtherClientLibrary();
+
+#if defined(_MSC_VER) && defined(_DEBUG)
+    _CrtMemState memBefore{};
+    _CrtMemCheckpoint(&memBefore);
+#endif
+
+    // Test 0 (issue #809): connecting a service (even against an unreachable
+    // endpoint after SRP client key generation) reuses the cached client and
+    // pre-warms the SRP singleton without leaking tracked heap blocks.
+    {
+        fr::IServicePtr svc = fr::DatabaseFactory::createService();
+        svc->setConnectionString("127.0.0.1/65534:employee");
+        svc->setCredentials("SYSDBA", "masterkey");
+        try
+        {
+            svc->connect();
+        }
+        catch (const std::exception&)
+        {
+            // Expected when no Firebird server is listening on port 65534.
+        }
+    }
+    ok = check(fr::FbCppDatabase::isClientInitialized(),
+        "FbCppService::connect() initializes and shares the cached client") && ok;
 
     // Test 1: the linked in client is created once and reused.
     fbcpp::Client& linked = fr::FbCppDatabase::getClient();
@@ -84,9 +115,13 @@ int main()
     ok = check(fr::FbCppDatabase::isClientInitialized(),
         "Creating a client marks the client as initialized") && ok;
 
+    // Explicitly exercise prewarmSrpClientSingleton on all platforms.
+    fr::FbCppDatabase::prewarmSrpClientSingleton(linked);
+    ok = check(linked.isValid(),
+        "prewarmSrpClientSingleton keeps the client valid") && ok;
+
     // Test 2: a database that brings its own client library gets that library,
     // not whichever one happened to be loaded first.
-    const std::string other = findOtherClientLibrary();
     if (other.empty())
     {
         std::cout << "  SKIPPED: no second Firebird client library on this machine\n";
@@ -102,6 +137,24 @@ int main()
         ok = check(&linked == &fr::FbCppDatabase::getClient(),
             "The default client survives loading another one") && ok;
     }
+
+    // Test 3: DatabaseFactory::shutdown() shuts down and clears cached clients.
+    fr::DatabaseFactory::shutdown();
+    ok = check(!fr::FbCppDatabase::isClientInitialized(),
+        "DatabaseFactory::shutdown() clears cached Firebird clients") && ok;
+
+#if defined(_MSC_VER) && defined(_DEBUG)
+    if (other.empty())
+    {
+        _CrtMemState memAfter{}, memDiff{};
+        _CrtMemCheckpoint(&memAfter);
+        bool hasLeak = _CrtMemDifference(&memDiff, &memBefore, &memAfter) != 0;
+        if (hasLeak)
+            _CrtMemDumpAllObjectsSince(&memBefore);
+        ok = check(!hasLeak,
+            "No CRT debug heap leaks after FbCppService::connect() and DatabaseFactory::shutdown()") && ok;
+    }
+#endif
 
     std::cout << "\nAll Firebird client cache tests " << (ok ? "PASSED" : "FAILED") << ".\n";
     return ok ? 0 : 1;
