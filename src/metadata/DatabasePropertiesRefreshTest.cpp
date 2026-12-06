@@ -151,6 +151,80 @@ int main()
             "Clearing per-database client library reverts to default") && ok;
     }
 
+    // Test 7: Database environment helpers and SubjectLocker coalescing (PR #803)
+    {
+        DatabasePtr db(new Database());
+        ok = check(!db->isProductionEnvironment() && !db->isStagingEnvironment(),
+            "Default environment is neither production nor staging") && ok;
+        ok = check(db->getEnvironmentSuffix().IsEmpty(),
+            "Default environment suffix is empty") && ok;
+
+        db->setEnvironmentProfile("Production");
+        ok = check(db->isProductionEnvironment() && !db->isStagingEnvironment(),
+            "setEnvironmentProfile('Production') sets production environment") && ok;
+        ok = check(db->getEnvironmentSuffix() == " [PROD]",
+            "Production environment suffix is ' [PROD]'") && ok;
+
+        db->setEnvironmentProfile("Staging");
+        ok = check(!db->isProductionEnvironment() && db->isStagingEnvironment(),
+            "setEnvironmentProfile('Staging') sets staging environment") && ok;
+        ok = check(db->getEnvironmentSuffix() == " [STAGING]",
+            "Staging environment suffix is ' [STAGING]'") && ok;
+
+        db->setEnvironmentProfile("development");
+        ok = check(!db->isProductionEnvironment() && !db->isStagingEnvironment(),
+            "setEnvironmentProfile('development') resets to development") && ok;
+        ok = check(db->getEnvironmentSuffix().IsEmpty(),
+            "Development environment suffix is empty") && ok;
+
+        TestPropertiesObserver observer;
+        db->attachObserver(&observer, false);
+        {
+            SubjectLocker locker(db.get());
+            db->setName_("UpdatedName");
+            db->setEnvironmentProfile("production");
+            ok = check(observer.updateCalls == 0,
+                "SubjectLocker defers observer notifications during batch edits") && ok;
+        }
+        ok = check(observer.updateCalls == 1,
+            "SubjectLocker coalesces batch edits into a single observer update") && ok;
+        db->detachObserver(&observer);
+    }
+
+    // Test 8: Connection switcher observer detach ordering (PR #803)
+    {
+        class SwitchableObserver : public Observer
+        {
+        public:
+            Database* databaseM = nullptr;
+            bool closed = false;
+            virtual void update() override {}
+            virtual void subjectRemoved(Subject* subject) override
+            {
+                if (subject == databaseM)
+                    closed = true;
+            }
+        };
+
+        DatabasePtr db1(new Database());
+        DatabasePtr db2(new Database());
+        SwitchableObserver obs;
+        obs.databaseM = db1.get();
+        db1->attachObserver(&obs, false);
+
+        Database* prevDatabase = obs.databaseM;
+        obs.databaseM = db2.get();
+        prevDatabase->detachObserver(&obs);
+        db2->attachObserver(&obs, false);
+
+        ok = check(!obs.closed,
+            "Updating databaseM before detachObserver prevents subjectRemoved from closing frame") && ok;
+
+        db2->detachObserver(&obs);
+        ok = check(obs.closed,
+            "Detaching active databaseM still triggers subjectRemoved close") && ok;
+    }
+
     if (ok)
         std::cout << "\nAll Database properties refresh tests passed.\n";
     else

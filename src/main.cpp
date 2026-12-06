@@ -252,6 +252,7 @@ bool Application::OnInit()
     if (mcpModeM)
     {
         fr::McpServer::run();
+        fr::DatabaseFactory::shutdown();
         exit(0);
     }
 
@@ -287,6 +288,7 @@ void Application::HandleEvent(wxEvtHandler* handler, wxEventFunction func,
 
 int Application::OnExit()
 {
+    fr::DatabaseFactory::shutdown();
 //----------------------------------------------------------------------
 // CRT Debug Heap: dump all still-reachable allocations to the Output
 // window and stderr.  Each leaked block prints:

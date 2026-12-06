@@ -54,7 +54,11 @@ MetadataItem::~MetadataItem() {}
 wxString MetadataItem::getName_() const { return identifierM.get(); }
 wxString MetadataItem::getQuotedName() const { return identifierM.getQuoted(); }
 Identifier MetadataItem::getIdentifier() const { return identifierM; }
-void MetadataItem::setName_(const wxString& name) { identifierM.setText(name); }
+void MetadataItem::setName_(const wxString& name)
+{
+    identifierM.setText(name);
+    notifyObservers();
+}
 NodeType MetadataItem::getType() const { return typeM; }
 void MetadataItem::setType(NodeType type) { typeM = type; }
 int MetadataItem::getMetadataId() { return metadataIdM; }
@@ -87,8 +91,8 @@ void MetadataItem::ensureChildrenLoaded() {}
 void initializeLockCount(MetadataItem*, unsigned) {}
 void initializeLockCount(MetadataItemPtr, unsigned) {}
 
-void MetadataItem::lockSubject() {}
-void MetadataItem::unlockSubject() {}
+void MetadataItem::lockSubject() { Subject::lockSubject(); }
+void MetadataItem::unlockSubject() { Subject::unlockSubject(); }
 void MetadataItem::invalidate()
 {
     setChildrenLoaded(false);
@@ -616,6 +620,38 @@ wxString Database::getClientLibrary() const
 void Database::setClientLibrary(const wxString& value)
 {
     clientLibraryM = value;
+}
+
+wxString Database::getEnvironmentProfile() const
+{
+    if (environmentProfileM.IsEmpty())
+        return "development";
+    return environmentProfileM;
+}
+
+void Database::setEnvironmentProfile(const wxString& profile)
+{
+    environmentProfileM = profile.Lower();
+    notifyObservers();
+}
+
+bool Database::isProductionEnvironment() const
+{
+    return getEnvironmentProfile() == "production";
+}
+
+bool Database::isStagingEnvironment() const
+{
+    return getEnvironmentProfile() == "staging";
+}
+
+wxString Database::getEnvironmentSuffix() const
+{
+    if (isProductionEnvironment())
+        return wxString(" [PROD]");
+    if (isStagingEnvironment())
+        return wxString(" [STAGING]");
+    return wxEmptyString;
 }
 
 wxString Database::extractNameFromConnectionString(const wxString& path)

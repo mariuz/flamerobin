@@ -22,6 +22,7 @@
 */
 
 #include "engine/db/fbcpp/FbCppService.h"
+#include "engine/db/fbcpp/FbCppDatabase.h"
 #include <stdexcept>
 #include <cstdio>
 #include <chrono>
@@ -29,11 +30,6 @@
 #include <fb-cpp/BackupManager.h>
 #include <fb-cpp/DatabaseManager.h>
 #include <fb-cpp/Exception.h>
-#if FB_CPP_USE_BOOST_DLL != 0
-#include <boost/dll.hpp>
-#endif
-
-extern "C" Firebird::IMaster* ISC_EXPORT fb_get_master_interface();
 
 namespace fr
 {
@@ -72,33 +68,28 @@ FbCppService::FbCppService()
 {
 }
 
-void FbCppService::connect()
+fbcpp::Client& FbCppService::getOwnClient()
 {
-    if (!clientM)
-    {
-#if FB_CPP_USE_BOOST_DLL != 0
-        if (!libraryPathM.empty())
-        {
-            clientM.emplace(boost::dll::fs::path(libraryPathM));
-        }
-        else
-#endif
-        {
-            Firebird::IMaster* master = fb_get_master_interface();
-            if (!master)
-                throw std::runtime_error("Failed to get Firebird master interface");
-            clientM.emplace(master);
-        }
-    }
+    return FbCppDatabase::getClient(libraryPathM);
+}
 
-    auto options = fbcpp::ServiceManagerOptions()
-        .setServer(connStrM)
-        .setUserName(userM)
-        .setPassword(passwordM);
+fbcpp::ServiceManagerOptions FbCppService::buildServiceOptions() const
+{
+    auto options = fbcpp::ServiceManagerOptions();
+    if (!connStrM.empty())
+        options.setServer(connStrM);
+    if (!userM.empty())
+        options.setUserName(userM);
+    if (!passwordM.empty())
+        options.setPassword(passwordM);
     if (!roleM.empty())
         options.setRole(roleM);
+    return options;
+}
 
-    serviceM.emplace(*clientM, options);
+void FbCppService::connect()
+{
+    serviceM.emplace(getOwnClient(), buildServiceOptions());
 }
 
 void FbCppService::disconnect()
@@ -136,6 +127,7 @@ FbCppService::~FbCppService()
 {
     if (serviceThreadM.joinable())
         serviceThreadM.join();
+    disconnect();
 }
 
 void FbCppService::pushLine(std::string_view line)
@@ -161,9 +153,6 @@ void FbCppService::runService(std::function<void()> func)
 
 void FbCppService::backup(const BackupConfig& config)
 {
-    if (!clientM)
-        connect();
-
     auto options = fbcpp::BackupOptions()
         .setDatabase(config.dbPath)
         .addBackupFile(config.backupPath)
@@ -175,13 +164,7 @@ void FbCppService::backup(const BackupConfig& config)
     runService([this, options]() {
         try
         {
-            auto svcOptions = fbcpp::ServiceManagerOptions()
-                .setServer(connStrM)
-                .setUserName(userM)
-                .setPassword(passwordM);
-            if (!roleM.empty())
-                svcOptions.setRole(roleM);
-            fbcpp::BackupManager manager(*clientM, svcOptions);
+            fbcpp::BackupManager manager(getOwnClient(), buildServiceOptions());
             manager.backup(options);
         }
         catch (const std::exception& e)
@@ -194,9 +177,6 @@ void FbCppService::backup(const BackupConfig& config)
 
 void FbCppService::restore(const RestoreConfig& config)
 {
-    if (!clientM)
-        connect();
-
     auto options = fbcpp::RestoreOptions()
         .setDatabase(config.dbPath)
         .addBackupFile(config.backupPath)
@@ -209,13 +189,7 @@ void FbCppService::restore(const RestoreConfig& config)
     runService([this, options]() {
         try
         {
-            auto svcOptions = fbcpp::ServiceManagerOptions()
-                .setServer(connStrM)
-                .setUserName(userM)
-                .setPassword(passwordM);
-            if (!roleM.empty())
-                svcOptions.setRole(roleM);
-            fbcpp::BackupManager manager(*clientM, svcOptions);
+            fbcpp::BackupManager manager(getOwnClient(), buildServiceOptions());
             manager.restore(options);
         }
         catch (const std::exception& e)
@@ -228,20 +202,10 @@ void FbCppService::restore(const RestoreConfig& config)
 
 void FbCppService::maintain(const MaintenanceConfig& config)
 {
-    if (!clientM)
-        connect();
-
     runService([this, config]() {
         try
         {
             pushLine("Running maintenance on " + config.dbPath + "...");
-
-            auto svcOptions = fbcpp::ServiceManagerOptions()
-                .setServer(connStrM)
-                .setUserName(userM)
-                .setPassword(passwordM);
-            if (!roleM.empty())
-                svcOptions.setRole(roleM);
 
             auto repairOptions = fbcpp::DatabaseRepairOptions()
                 .setDatabase(config.dbPath)
@@ -265,7 +229,7 @@ void FbCppService::maintain(const MaintenanceConfig& config)
             if (config.parallel > 0)
                 repairOptions.setParallelWorkers(static_cast<uint32_t>(config.parallel));
 
-            fbcpp::DatabaseManager manager(*clientM, svcOptions);
+            fbcpp::DatabaseManager manager(getOwnClient(), buildServiceOptions());
             manager.repair(repairOptions);
 
             pushLine("Maintenance done.");
@@ -280,20 +244,10 @@ void FbCppService::maintain(const MaintenanceConfig& config)
 
 void FbCppService::setReplicaMode(const std::string& dbPath, int mode)
 {
-    if (!clientM)
-        connect();
-
     runService([this, dbPath, mode]() {
         try
         {
             pushLine("Setting replica mode for " + dbPath + "...");
-
-            auto svcOptions = fbcpp::ServiceManagerOptions()
-                .setServer(connStrM)
-                .setUserName(userM)
-                .setPassword(passwordM);
-            if (!roleM.empty())
-                svcOptions.setRole(roleM);
 
             fbcpp::ReplicaMode fbMode;
             switch (mode)
@@ -307,7 +261,7 @@ void FbCppService::setReplicaMode(const std::string& dbPath, int mode)
                 .setDatabase(dbPath)
                 .setReplicaMode(fbMode);
 
-            fbcpp::DatabaseManager manager(*clientM, svcOptions);
+            fbcpp::DatabaseManager manager(getOwnClient(), buildServiceOptions());
             manager.setProperties(propOptions);
 
             pushLine("Replica mode successfully set to " + std::to_string(mode));
@@ -322,20 +276,10 @@ void FbCppService::setReplicaMode(const std::string& dbPath, int mode)
 
 void FbCppService::shutdown(const ShutdownConfig& config)
 {
-    if (!clientM)
-        connect();
-
     runService([this, config]() {
         try
         {
             pushLine("Shutting down database " + config.dbPath + "...");
-
-            auto svcOptions = fbcpp::ServiceManagerOptions()
-                .setServer(connStrM)
-                .setUserName(userM)
-                .setPassword(passwordM);
-            if (!roleM.empty())
-                svcOptions.setRole(roleM);
 
             fbcpp::ShutdownType fbShutdownType;
             switch (config.mode)
@@ -357,7 +301,7 @@ void FbCppService::shutdown(const ShutdownConfig& config)
                 .setShutdownType(fbShutdownType)
                 .setShutdownTimeout(config.timeout);
 
-            fbcpp::DatabaseManager manager(*clientM, svcOptions);
+            fbcpp::DatabaseManager manager(getOwnClient(), buildServiceOptions());
             manager.setProperties(propOptions);
 
             pushLine("Shutdown done.");
@@ -372,26 +316,16 @@ void FbCppService::shutdown(const ShutdownConfig& config)
 
 void FbCppService::startup(const std::string& dbPath)
 {
-    if (!clientM)
-        connect();
-
     runService([this, dbPath]() {
         try
         {
             pushLine("Starting up database " + dbPath + "...");
 
-            auto svcOptions = fbcpp::ServiceManagerOptions()
-                .setServer(connStrM)
-                .setUserName(userM)
-                .setPassword(passwordM);
-            if (!roleM.empty())
-                svcOptions.setRole(roleM);
-
             auto propOptions = fbcpp::DatabasePropertiesOptions()
                 .setDatabase(dbPath)
                 .setOnline(true);
 
-            fbcpp::DatabaseManager manager(*clientM, svcOptions);
+            fbcpp::DatabaseManager manager(getOwnClient(), buildServiceOptions());
             manager.setProperties(propOptions);
 
             pushLine("Startup done.");
@@ -572,11 +506,12 @@ bool parseUsersQueryReply(
 void FbCppService::getUsers(std::vector<UserData>& users)
 {
     users.clear();
-    if (!clientM)
+    if (!serviceM)
         connect();
 
-    Firebird::IUtil* utl = clientM->getUtil();
-    fbcpp::impl::StatusWrapper status(*clientM);
+    auto& client = serviceM->getClient();
+    Firebird::IUtil* utl = client.getUtil();
+    fbcpp::impl::StatusWrapper status(client);
     Firebird::IXpbBuilder* spb = utl->getXpbBuilder(&status, Firebird::IXpbBuilder::SPB_START, nullptr, 0);
     if (status.isDirty())
         fbcpp::impl::StatusWrapper::checkException(&status);
@@ -627,11 +562,12 @@ void FbCppService::getUsers(std::vector<UserData>& users)
 
 void FbCppService::addUser(const UserData& user)
 {
-    if (!clientM)
+    if (!serviceM)
         connect();
 
-    Firebird::IUtil* utl = clientM->getUtil();
-    fbcpp::impl::StatusWrapper status(*clientM);
+    auto& client = serviceM->getClient();
+    Firebird::IUtil* utl = client.getUtil();
+    fbcpp::impl::StatusWrapper status(client);
     Firebird::IXpbBuilder* spb = utl->getXpbBuilder(&status, Firebird::IXpbBuilder::SPB_START, nullptr, 0);
     if (status.isDirty())
         fbcpp::impl::StatusWrapper::checkException(&status);
@@ -672,11 +608,12 @@ void FbCppService::addUser(const UserData& user)
 
 void FbCppService::modifyUser(const UserData& user)
 {
-    if (!clientM)
+    if (!serviceM)
         connect();
 
-    Firebird::IUtil* utl = clientM->getUtil();
-    fbcpp::impl::StatusWrapper status(*clientM);
+    auto& client = serviceM->getClient();
+    Firebird::IUtil* utl = client.getUtil();
+    fbcpp::impl::StatusWrapper status(client);
     Firebird::IXpbBuilder* spb = utl->getXpbBuilder(&status, Firebird::IXpbBuilder::SPB_START, nullptr, 0);
     if (status.isDirty())
         fbcpp::impl::StatusWrapper::checkException(&status);
@@ -718,11 +655,12 @@ void FbCppService::modifyUser(const UserData& user)
 
 void FbCppService::removeUser(const std::string& username)
 {
-    if (!clientM)
+    if (!serviceM)
         connect();
 
-    Firebird::IUtil* utl = clientM->getUtil();
-    fbcpp::impl::StatusWrapper status(*clientM);
+    auto& client = serviceM->getClient();
+    Firebird::IUtil* utl = client.getUtil();
+    fbcpp::impl::StatusWrapper status(client);
     Firebird::IXpbBuilder* spb = utl->getXpbBuilder(&status, Firebird::IXpbBuilder::SPB_START, nullptr, 0);
     if (status.isDirty())
         fbcpp::impl::StatusWrapper::checkException(&status);
@@ -916,18 +854,8 @@ public:
 
 void FbCppService::setSweepInterval(const std::string& dbPath, int sweep)
 {
-    if (!clientM)
-        connect();
-
-    auto svcOptions = fbcpp::ServiceManagerOptions()
-        .setServer(connStrM)
-        .setUserName(userM)
-        .setPassword(passwordM);
-    if (!roleM.empty())
-        svcOptions.setRole(roleM);
-
     pushLine("Setting sweep interval to " + std::to_string(sweep) + "...");
-    CustomDatabaseManager manager(*clientM, svcOptions);
+    CustomDatabaseManager manager(getOwnClient(), buildServiceOptions());
     manager.setSweepInterval(dbPath, sweep);
     pushLine("Sweep interval successfully set to " + std::to_string(sweep));
     pushLine(""); // EOF marker
@@ -935,18 +863,8 @@ void FbCppService::setSweepInterval(const std::string& dbPath, int sweep)
 
 void FbCppService::setPageBuffers(const std::string& dbPath, int buffers)
 {
-    if (!clientM)
-        connect();
-
-    auto svcOptions = fbcpp::ServiceManagerOptions()
-        .setServer(connStrM)
-        .setUserName(userM)
-        .setPassword(passwordM);
-    if (!roleM.empty())
-        svcOptions.setRole(roleM);
-
     pushLine("Setting page buffers to " + std::to_string(buffers) + "...");
-    CustomDatabaseManager manager(*clientM, svcOptions);
+    CustomDatabaseManager manager(getOwnClient(), buildServiceOptions());
     manager.setPageBuffers(dbPath, buffers);
     pushLine("Page buffers successfully set to " + std::to_string(buffers));
     pushLine(""); // EOF marker
@@ -954,18 +872,8 @@ void FbCppService::setPageBuffers(const std::string& dbPath, int buffers)
 
 void FbCppService::setSyncWrite(const std::string& dbPath, bool sync)
 {
-    if (!clientM)
-        connect();
-
-    auto svcOptions = fbcpp::ServiceManagerOptions()
-        .setServer(connStrM)
-        .setUserName(userM)
-        .setPassword(passwordM);
-    if (!roleM.empty())
-        svcOptions.setRole(roleM);
-
     pushLine(std::string("Setting forced writes to ") + (sync ? "ON" : "OFF") + "...");
-    CustomDatabaseManager manager(*clientM, svcOptions);
+    CustomDatabaseManager manager(getOwnClient(), buildServiceOptions());
     manager.setSyncWrite(dbPath, sync);
     pushLine(std::string("Forced writes successfully set to ") + (sync ? "ON" : "OFF"));
     pushLine(""); // EOF marker
@@ -973,18 +881,8 @@ void FbCppService::setSyncWrite(const std::string& dbPath, bool sync)
 
 void FbCppService::setReserveSpace(const std::string& dbPath, bool reserve)
 {
-    if (!clientM)
-        connect();
-
-    auto svcOptions = fbcpp::ServiceManagerOptions()
-        .setServer(connStrM)
-        .setUserName(userM)
-        .setPassword(passwordM);
-    if (!roleM.empty())
-        svcOptions.setRole(roleM);
-
     pushLine(std::string("Setting reserve space to ") + (reserve ? "ON" : "OFF") + "...");
-    CustomDatabaseManager manager(*clientM, svcOptions);
+    CustomDatabaseManager manager(getOwnClient(), buildServiceOptions());
     manager.setReserveSpace(dbPath, reserve);
     pushLine(std::string("Reserve space successfully set to ") + (reserve ? "ON" : "OFF"));
     pushLine(""); // EOF marker
@@ -992,18 +890,8 @@ void FbCppService::setReserveSpace(const std::string& dbPath, bool reserve)
 
 void FbCppService::setReadOnly(const std::string& dbPath, bool readonly)
 {
-    if (!clientM)
-        connect();
-
-    auto svcOptions = fbcpp::ServiceManagerOptions()
-        .setServer(connStrM)
-        .setUserName(userM)
-        .setPassword(passwordM);
-    if (!roleM.empty())
-        svcOptions.setRole(roleM);
-
     pushLine(std::string("Setting access mode to ") + (readonly ? "READ ONLY" : "READ WRITE") + "...");
-    CustomDatabaseManager manager(*clientM, svcOptions);
+    CustomDatabaseManager manager(getOwnClient(), buildServiceOptions());
     manager.setReadOnly(dbPath, readonly);
     pushLine(std::string("Access mode successfully set to ") + (readonly ? "READ ONLY" : "READ WRITE"));
     pushLine(""); // EOF marker

@@ -1,5 +1,5 @@
 /*
-  Copyright (c) 2004-2022 The FlameRobin Development Team
+  Copyright (c) 2004-2026 The FlameRobin Development Team
 
   Permission is hereby granted, free of charge, to any person obtaining
   a copy of this software and associated documentation files (the
@@ -2511,19 +2511,23 @@ void Database::setEnvironmentProfile(const wxString& profile)
     notifyObservers();
 }
 
-wxColour Database::getEnvironmentColor() const
-{
-    wxString env = getEnvironmentProfile();
-    if (env == "production")
-        return wxColour(215, 45, 45);
-    if (env == "staging")
-        return wxColour(230, 140, 0);
-    return wxColour(46, 125, 50);
-}
-
 bool Database::isProductionEnvironment() const
 {
     return getEnvironmentProfile() == "production";
+}
+
+bool Database::isStagingEnvironment() const
+{
+    return getEnvironmentProfile() == "staging";
+}
+
+wxString Database::getEnvironmentSuffix() const
+{
+    if (isProductionEnvironment())
+        return wxString(" [PROD]");
+    if (isStagingEnvironment())
+        return wxString(" [STAGING]");
+    return wxEmptyString;
 }
 
 /* static */

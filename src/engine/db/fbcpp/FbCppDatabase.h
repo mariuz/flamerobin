@@ -117,10 +117,13 @@ public:
     static fbcpp::Client& getClient(const std::string& clientLib);
     static fbcpp::Client& getClient();
     static bool isClientInitialized();
+    static void prewarmSrpClientSingleton(fbcpp::Client& client);
+    static void shutdownClients();
 
 private:
     fbcpp::Client& getOwnClient();
 
+    static std::mutex clientsMutexM;
     static std::map<std::string, fbcpp::Client> clientsM;
 
 private:

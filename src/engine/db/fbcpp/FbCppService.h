@@ -83,10 +83,11 @@ public:
     virtual std::string getVersion() override;
 
 private:
+    fbcpp::Client& getOwnClient();
+    fbcpp::ServiceManagerOptions buildServiceOptions() const;
     void pushLine(std::string_view line);
     void runService(std::function<void()> func);
 
-    std::optional<fbcpp::Client> clientM;
     std::optional<fbcpp::ServiceManager> serviceM;
     std::string connStrM;
     std::string userM;

@@ -1,5 +1,5 @@
 /*
-  Copyright (c) 2004-2022 The FlameRobin Development Team
+  Copyright (c) 2004-2026 The FlameRobin Development Team
 
   Permission is hereby granted, free of charge, to any person obtaining
   a copy of this software and associated documentation files (the
@@ -501,11 +501,7 @@ void DBHTreeItemVisitor::visitDatabase(Database& database)
         ART_DatabaseConnected : ART_DatabaseDisconnected;
     setNodeProperties(database, artId);
 
-    wxString env = database.getEnvironmentProfile();
-    if (env == "production")
-        nodeTextM += " [PROD]";
-    else if (env == "staging")
-        nodeTextM += " [STAGING]";
+    nodeTextM += database.getEnvironmentSuffix();
 
     // hide disconnected databases
     if (DBHTreeConfigCache::get().getHideDisconnectedDatabases())

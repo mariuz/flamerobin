@@ -39,6 +39,7 @@ public:
 
     static DatabaseBackend getDefaultBackend();
     static void setDefaultBackend(DatabaseBackend backend);
+    static void shutdown();
 
 private:
     static DatabaseBackend defaultBackendM;
