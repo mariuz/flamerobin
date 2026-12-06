@@ -9,6 +9,25 @@
 http://www.flamerobin.org/bugs.php or https://github.com/mariuz/flamerobin/issues</font><br>
 <br><br>
 <!-- *********************** section starts here ************************ -->
+<font size=+2>Changes in FlameRobin 26.12.2</font><br>
+<br><br>
+
+<font size=+1 color="#AA0000"><B>SQL Editor, Tree View &amp; Preferences (#803, #804, #806, #808)</B></font><br>
+<br>
+- <b>SQL Editor Connection Switcher Improvements (#803)</b>: Prevented the SQL editor frame from closing when switching connections, sorted and widened the database selector, refreshed the status bar and environment banner on switch or registration change, routed disconnected targets through <code>MainFrame::connectDatabase</code> (preserving master-password and prompt-on-connect flows with selection revert on cancel/failure), and reset per-database editor state (<code>SqlEditor</code> keywords, transaction/read-only state, prepared statement, profiler, and stale result grid).<br>
+- <b>Show Connected/Total Database Counts on Server Nodes (#806, #808)</b>: Added a Preferences option allowing DBH tree server nodes to display the number of connected and total registered databases, updating the tree immediately when toggled.<br>
+- <b>Fix Debug Assertions in <code>PreferencesDialogStyle</code> (#804)</b>: Used <code>GetStringSelection()</code> instead of <code>GetString(GetSelection())</code> when no item is selected.<br>
+<br>
+
+<font size=+1 color="#AA0000"><B>Firebird Client Lifecycle, Memory Leak Fix &amp; Build (#802, #809)</B></font><br>
+<br>
+- <b>Share Cached Firebird Client in <code>FbCppService</code> &amp; Fix MSVC Debug Heap Leak Report (#809)</b>: Updated <code>FbCppService</code> to share the mutex-protected <code>FbCppDatabase::getClient()</code> cache, added <code>DatabaseFactory::shutdown()</code> on application exit, and pre-warmed Firebird's process-lifetime <code>Auth::RemoteGroup</code> SRP singleton inside <code>ScopedCrtIgnoreAllocations</code> on MSVC Debug builds so <code>fbclient.dll</code>'s intentional <code>ExitProcess</code> destructor skip no longer reports false-positive CRT debug heap leaks.<br>
+- <b>MSVC Test Build Fixes (#802)</b>: Fixed Visual Studio builds of <code>about_box_plugins_test</code> (linked <code>fb-cpp</code> for <code>fb_get_master_interface()</code>) and <code>browse_data_dbkey_test</code>.<br>
+<br><br>
+
+<!-- ***************************** section ends here ******************* -->
+
+<!-- *********************** section starts here ************************ -->
 <font size=+2>Changes in FlameRobin 26.12.1</font> <font color="#002B7F">&#9608;</font><font color="#FCD116">&#9608;</font><font color="#CE1126">&#9608;</font> <font size=-1><i>(Ro &mdash; Romania's National Day)</i></font><br>
 <br><br>
 
