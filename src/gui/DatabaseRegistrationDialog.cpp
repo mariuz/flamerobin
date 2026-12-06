@@ -1,5 +1,5 @@
 /*
-  Copyright (c) 2004-2022 The FlameRobin Development Team
+  Copyright (c) 2004-2026 The FlameRobin Development Team
 
   Permission is hereby granted, free of charge, to any person obtaining
   a copy of this software and associated documentation files (the
@@ -412,10 +412,9 @@ void DatabaseRegistrationDialog::setDatabase(DatabasePtr db)
     text_ctrl_role->SetValue(savedRole);
     text_ctrl_keydata->SetValue(databaseM->getCryptKeyData());
 
-    wxString env = databaseM->getEnvironmentProfile();
-    if (env == "production")
+    if (databaseM->isProductionEnvironment())
         choice_environment->SetSelection(2);
-    else if (env == "staging")
+    else if (databaseM->isStagingEnvironment())
         choice_environment->SetSelection(1);
     else
         choice_environment->SetSelection(0);
@@ -702,24 +701,28 @@ void DatabaseRegistrationDialog::OnOkButtonClick(wxCommandEvent& WXUNUSED(event)
         int sel = choice_authentication->GetSelection();
         databaseM->getAuthenticationMode().setMode(indexToMode(sel));
     }
-    databaseM->setName_(text_ctrl_name->GetValue());
-    databaseM->setPath(text_ctrl_dbpath->GetValue());
-    databaseM->setUsername(text_ctrl_username->GetValue());
-    databaseM->setEncryptedPassword(text_ctrl_password->GetValue());
-    databaseM->setCryptKeyData(text_ctrl_keydata->GetValue());
-    databaseM->setClientLibrary(text_ctrl_library->GetValue());
+    {
+        SubjectLocker locker(databaseM.get());
+        wxBusyCursor wait;
 
-    wxBusyCursor wait;
-    databaseM->setConnectionCharset(combobox_charset->GetValue());
-    databaseM->setRole(text_ctrl_role->GetValue());
+        databaseM->setName_(text_ctrl_name->GetValue());
+        databaseM->setPath(text_ctrl_dbpath->GetValue());
+        databaseM->setUsername(text_ctrl_username->GetValue());
+        databaseM->setEncryptedPassword(text_ctrl_password->GetValue());
+        databaseM->setCryptKeyData(text_ctrl_keydata->GetValue());
+        databaseM->setClientLibrary(text_ctrl_library->GetValue());
 
-    int envSel = choice_environment->GetSelection();
-    if (envSel == 2)
-        databaseM->setEnvironmentProfile("production");
-    else if (envSel == 1)
-        databaseM->setEnvironmentProfile("staging");
-    else
-        databaseM->setEnvironmentProfile("development");
+        databaseM->setConnectionCharset(combobox_charset->GetValue());
+        databaseM->setRole(text_ctrl_role->GetValue());
+
+        int envSel = choice_environment->GetSelection();
+        if (envSel == 2)
+            databaseM->setEnvironmentProfile("production");
+        else if (envSel == 1)
+            databaseM->setEnvironmentProfile("staging");
+        else
+            databaseM->setEnvironmentProfile("development");
+    }
 
     try
     {
