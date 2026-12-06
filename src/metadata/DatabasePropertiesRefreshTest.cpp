@@ -198,7 +198,7 @@ int main()
         public:
             Database* databaseM = nullptr;
             bool closed = false;
-            virtual void update() override {}
+            virtual void update(Subject*) override {}
             virtual void subjectRemoved(Subject* subject) override
             {
                 if (subject == databaseM)

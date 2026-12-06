@@ -5739,14 +5739,20 @@ void ExecuteSqlFrame::updateFrameTitle()
     size_t p = text.find(Marker);
     if (p != wxString::npos && text.Length() > p + MarkerLen)
     {
-        size_t q = text.find("*/", p);
-        if (q == wxString::npos)
-            q = text.find_first_of("\n\r", p);
-        if (q != wxString::npos)
-            SetTitle(text.substr(p + MarkerLen, q - p - MarkerLen).Trim());
-        else
-            SetTitle(text.substr(p + MarkerLen).Trim());
-        return;
+        const size_t start = p + MarkerLen;
+        const size_t endComment = text.find("*/", start);
+        const size_t endLine = text.find_first_of("\n\r", start);
+        const size_t q = (endComment < endLine) ? endComment : endLine;
+
+        wxString customTitle = (q != wxString::npos)
+            ? text.substr(start, q - start)
+            : text.substr(start);
+        customTitle.Trim(true).Trim(false);
+        if (!customTitle.empty())
+        {
+            SetTitle(customTitle);
+            return;
+        }
     }
 
     SqlTokenizer tk(text);

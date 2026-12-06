@@ -76,24 +76,24 @@ namespace {
 class DBHTreeConfigCache: public ConfigCache, public Subject
 {
 private:
-    bool allowDragM;
-    bool hideDisconnectedDatabasesM;
-    bool showColumnParamCountM;
-    bool showColumnsM;
-    int showComputedM;
-    int showDomainsM;
-    bool showOneNodeIndicesM;
-    bool showServerDatabaseCountM;
-    bool showSystemDomainsM;
-    bool showSystemIndicesM;
-    bool showSystemPackagesM;
-    bool showSystemRolesM;
-    bool showSystemTablesM;
-    bool sortDatabasesM;
-    bool sortServersM;
-    bool sqlKeywordsUpperCaseM;
+    bool allowDragM = false;
+    bool hideDisconnectedDatabasesM = false;
+    bool showColumnParamCountM = false;
+    bool showColumnsM = true;
+    int showComputedM = 1;
+    int showDomainsM = 2;
+    bool showOneNodeIndicesM = true;
+    bool showServerDatabaseCountM = false;
+    bool showSystemDomainsM = false;
+    bool showSystemIndicesM = false;
+    bool showSystemPackagesM = false;
+    bool showSystemRolesM = false;
+    bool showSystemTablesM = false;
+    bool sortDatabasesM = true;
+    bool sortServersM = true;
+    bool sqlKeywordsUpperCaseM = true;
     wxString treeFontDescriptionM;
-    int treeObjectOrderM;
+    int treeObjectOrderM = 0;
     template<typename T>
     unsigned setValue(T& field, T newValue);
 protected:
@@ -506,6 +506,8 @@ void DBHTreeItemVisitor::visitDatabase(Database& database)
     // hide disconnected databases
     if (DBHTreeConfigCache::get().getHideDisconnectedDatabases())
         nodeVisibleM = connected;
+    // keep connected database nodes bold even when collapsed
+    nodeTextBoldM = connected;
     // show Collection nodes even though Database::getChildrenCount() returns 0
     showChildrenM = true;
     // update if settings change: "Show system roles/tables in tree"
@@ -1523,6 +1525,10 @@ void DBHTreeControl::update(Subject*)
 
 void DBHTreeControl::applyFont(const wxString& fontDesc)
 {
+    if (fontDesc == fontDescM)
+        return;
+    fontDescM = fontDesc;
+
     wxFont font;
     if (!fontDesc.empty())
         font.SetNativeFontInfo(fontDesc);

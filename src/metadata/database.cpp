@@ -3050,24 +3050,43 @@ DatabaseSecurityStatus Database::getSecurityProtocolStatus()
             tr->start();
             auto st = dalDb->createStatement(tr);
 
-            std::string stmt = "SELECT MON$REMOTE_PROTOCOL, MON$REMOTE_ADDRESS, ";
-            stmt += getODSVersion().isFB40OrHigher() ? "MON$WIRE_CRYPT_PLUGIN" : "NULL";
+            const bool isFB30 = getODSVersion().isFB30OrHigher();
+            const bool isFB40 = getODSVersion().isFB40OrHigher();
+
+            std::string stmt = "SELECT TRIM(MON$REMOTE_PROTOCOL), TRIM(MON$REMOTE_ADDRESS), ";
+            stmt += isFB30 ? "MON$WIRE_ENCRYPTED" : "NULL";
             stmt += ", ";
-            stmt += getODSVersion().isFB30OrHigher() ? "MON$AUTH_METHOD" : "NULL";
+            stmt += isFB40 ? "TRIM(MON$WIRE_CRYPT_PLUGIN)" : "NULL";
+            stmt += ", ";
+            stmt += isFB30 ? "TRIM(MON$AUTH_METHOD)" : "NULL";
             stmt += " FROM MON$ATTACHMENTS WHERE MON$ATTACHMENT_ID = CURRENT_CONNECTION;";
 
             st->prepare(stmt);
             st->execute();
             if (st->fetch())
             {
-                if (!st->isNull(0))
-                    status.remoteProtocol = wxString::FromUTF8(st->getString(0).c_str());
-                if (!st->isNull(1))
-                    status.remoteAddress = wxString::FromUTF8(st->getString(1).c_str());
-                if (!st->isNull(2))
-                    status.wireEncryption = st->getString(2) != "" ? _("Enabled") : _("Disabled");
-                if (!st->isNull(3))
-                    status.authPlugin = wxString::FromUTF8(st->getString(3).c_str());
+                status.remoteProtocol = !st->isNull(0)
+                    ? wxString::FromUTF8(st->getString(0).c_str())
+                    : _("Embedded");
+                status.remoteAddress = !st->isNull(1)
+                    ? wxString::FromUTF8(st->getString(1).c_str())
+                    : _("Local");
+
+                if (isFB30)
+                {
+                    bool encrypted = (!st->isNull(2) && st->getBool(2))
+                        || (!st->isNull(3) && !st->getString(3).empty());
+                    status.wireEncryption = encrypted ? _("Enabled") : _("Disabled");
+                }
+                else
+                {
+                    status.wireEncryption = _("N/A");
+                }
+
+                if (!st->isNull(4))
+                    status.authPlugin = wxString::FromUTF8(st->getString(4).c_str());
+                else if (!isFB30)
+                    status.authPlugin = _("Legacy");
             }
             tr->commit();
         }

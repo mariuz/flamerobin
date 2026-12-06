@@ -39,6 +39,8 @@ private:
     bool allowContextMenuM;
     // font used when no custom tree font is configured
     wxFont defaultFontM;
+    // native font description of the currently applied custom font
+    wxString fontDescM;
     // set custom font if description is valid
     void applyFont(const wxString& fontDesc);
 
