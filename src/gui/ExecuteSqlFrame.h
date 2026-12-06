@@ -375,6 +375,7 @@ protected:
     wxStaticText* label_filter_count;
     wxButton* button_clear_filter;
     wxPanel* notebook_pane_3;
+    void updateProfilerTabVisibility();
     wxPanel* notebook_pane_plan;
     wxTreeCtrl* tree_query_plan;
     void updateQueryPlanTree(const wxString& planText);

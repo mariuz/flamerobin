@@ -422,7 +422,7 @@ public:
     void setEnvironmentProfile(const wxString& profile);
     bool isProductionEnvironment() const;
     bool isStagingEnvironment() const;
-    const wxString getEnvironmentSuffix() const;
+    wxString getEnvironmentSuffix() const;
     virtual const wxString getTypeName() const;
     ServerPtr getServer() const;
     void setServer(ServerPtr server);

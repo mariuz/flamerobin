@@ -107,8 +107,7 @@ static int CaseUnsensitiveCompare(const wxString& one, const wxString& two);
 class SqlEditorDropTarget : public wxDropTarget
 {
 public:
-    SqlEditorDropTarget(ExecuteSqlFrame* frame, SqlEditor* editor,
-        Database* database);
+    SqlEditorDropTarget(ExecuteSqlFrame* frame, SqlEditor* editor);
     virtual wxDragResult OnData(wxCoord x, wxCoord y, wxDragResult def);
     virtual bool OnDropFiles(wxCoord x, wxCoord y,
         const wxArrayString& filenames);
@@ -116,15 +115,14 @@ public:
 private:
     ExecuteSqlFrame* frameM;
     SqlEditor* editorM;
-    Database* databaseM;
 
     wxFileDataObject* fileDataM;
     wxTextDataObject* textDataM;
 };
 
 SqlEditorDropTarget::SqlEditorDropTarget(ExecuteSqlFrame* frame,
-        SqlEditor* editor, Database* database)
-    : frameM(frame), editorM(editor), databaseM(database)
+        SqlEditor* editor)
+    : frameM(frame), editorM(editor)
 {
     wxDataObjectComposite* dataobj = new wxDataObjectComposite;
     dataobj->Add(fileDataM = new wxFileDataObject);
@@ -173,7 +171,7 @@ bool SqlEditorDropTarget::OnDropText(wxCoord, wxCoord, const wxString& text)
         return false;
   
     DatabasePtr db = m->getDatabase();
-    if (db.get() != databaseM)
+    if (!frameM || db.get() != frameM->getDatabase())
     {
         wxMessageBox(_("Cannot use objects from different databases."),
             _("Wrong database."), wxOK | wxICON_WARNING);
@@ -713,25 +711,19 @@ ExecuteSqlFrame::ExecuteSqlFrame(wxWindow* WXUNUSED(parent), int id,
     notebook_pane_plan->SetSizer(sizer_plan);
     notebook_1->AddPage(notebook_pane_plan, _("Query Plan"));
 
+    notebook_pane_3 = new wxPanel(notebook_1, -1);
+    wxBoxSizer* sizer_profiler = new wxBoxSizer(wxVERTICAL);
+    grid_profiler_psql = new DataGrid(notebook_pane_3, -1);
+    grid_profiler_rs = new DataGrid(notebook_pane_3, -1);
+    sizer_profiler->Add(new wxStaticText(notebook_pane_3, -1, _("PSQL Statistics")), 0, wxALL, 5);
+    sizer_profiler->Add(grid_profiler_psql, 1, wxEXPAND);
+    sizer_profiler->Add(new wxStaticText(notebook_pane_3, -1, _("Record Source Statistics")), 0, wxALL, 5);
+    sizer_profiler->Add(grid_profiler_rs, 1, wxEXPAND);
+    notebook_pane_3->SetSizer(sizer_profiler);
     if (databaseM->getODSVersion().isFB50OrHigher())
-    {
-        notebook_pane_3 = new wxPanel(notebook_1, -1);
-        wxBoxSizer* sizer_profiler = new wxBoxSizer(wxVERTICAL);
-        grid_profiler_psql = new DataGrid(notebook_pane_3, -1);
-        grid_profiler_rs = new DataGrid(notebook_pane_3, -1);
-        sizer_profiler->Add(new wxStaticText(notebook_pane_3, -1, _("PSQL Statistics")), 0, wxALL, 5);
-        sizer_profiler->Add(grid_profiler_psql, 1, wxEXPAND);
-        sizer_profiler->Add(new wxStaticText(notebook_pane_3, -1, _("Record Source Statistics")), 0, wxALL, 5);
-        sizer_profiler->Add(grid_profiler_rs, 1, wxEXPAND);
-        notebook_pane_3->SetSizer(sizer_profiler);
         notebook_1->AddPage(notebook_pane_3, _("Profiler"));
-    }
     else
-    {
-        notebook_pane_3 = nullptr;
-        grid_profiler_psql = nullptr;
-        grid_profiler_rs = nullptr;
-    }
+        notebook_pane_3->Hide();
 
     statusbar_1 = CreateStatusBar(4);
     SetStatusBarPane(-1);
@@ -759,7 +751,7 @@ ExecuteSqlFrame::ExecuteSqlFrame(wxWindow* WXUNUSED(parent), int id,
 
     // set drop target for DnD
     styled_text_ctrl_sql->SetDropTarget(
-        new SqlEditorDropTarget(this, styled_text_ctrl_sql, databaseM));
+        new SqlEditorDropTarget(this, styled_text_ctrl_sql));
 
     setViewMode(false, vmEditor);
     loadingM = false;
@@ -859,10 +851,12 @@ void ExecuteSqlFrame::buildToolbar(CommandManager& cm)
 
     toolBarM->AddSeparator();
     choice_connection_switcher = new wxChoice(toolBarM, ID_choice_connection_switcher);
-    wxSize sz = choice_connection_switcher->GetSize();
-    // default width is too small for database descriptions
-    sz.Scale(2.5, 1.0);
-    choice_connection_switcher->SetSize(sz);
+    populateConnectionSwitcher();
+    int choiceWidth = std::clamp(
+        choice_connection_switcher->GetBestSize().GetWidth(),
+        FromDIP(180), FromDIP(360));
+    choice_connection_switcher->SetMinSize(wxSize(choiceWidth, -1));
+    choice_connection_switcher->SetSize(wxSize(choiceWidth, -1));
     toolBarM->AddControl(choice_connection_switcher, _("Database Connection"));
 
     toolBarM->AddSeparator();
@@ -3150,13 +3144,18 @@ void ExecuteSqlFrame::populateConnectionSwitcher()
     Root* root = serverPtr ? dynamic_cast<Root*>(serverPtr->getParent()) : nullptr;
     if (root)
     {
-        for (ServerPtr& s : root->getServers())
-            for (DatabasePtr& db : s->getDatabases())
+        for (const ServerPtr& s : root->getServers())
+            for (const DatabasePtr& db : s->getDatabases())
             {
                 if (!db)
                     continue;
 
-                wxString label = db->getName_() + db->getEnvironmentSuffix() + " (" + s->getHostname() + ")";
+                wxString serverLabel = s->getConnectionString();
+                if (serverLabel.IsEmpty())
+                    serverLabel = s->getName_();
+                wxString label = db->getName_() + db->getEnvironmentSuffix();
+                if (!serverLabel.IsEmpty())
+                    label += " (" + serverLabel + ")";
                 databasesWithLabels.push_back(std::make_pair(db, label));
             }
     }
@@ -3168,9 +3167,13 @@ void ExecuteSqlFrame::populateConnectionSwitcher()
     }
     else
     {
-        // sort pairs by label of database
+        // sort pairs by label of database (case-insensitive with deterministic tie-breaker)
         std::sort(databasesWithLabels.begin(), databasesWithLabels.end(),
-            [](DbPtrLabelPair& p1, DbPtrLabelPair& p2) { return p1.second < p2.second; });
+            [](const DbPtrLabelPair& p1, const DbPtrLabelPair& p2)
+            {
+                int cmp = p1.second.CmpNoCase(p2.second);
+                return cmp != 0 ? cmp < 0 : p1.second < p2.second;
+            });
 
         // get sorted vectors of databases and labels from sorted vector of pairs
         wxArrayString labels;
@@ -3187,7 +3190,7 @@ void ExecuteSqlFrame::populateConnectionSwitcher()
         // update list of databases in the choice control (when necessary) and update selection
         if (choice_connection_switcher->GetStrings() != labels)
             choice_connection_switcher->Set(labels);
-        if (selectedIdx >= 0)
+        if (selectedIdx >= 0 && choice_connection_switcher->GetSelection() != selectedIdx)
             choice_connection_switcher->SetSelection(selectedIdx);
     }
 }
@@ -3221,13 +3224,11 @@ void ExecuteSqlFrame::OnConnectionSwitcherSelect(wxCommandEvent& WXUNUSED(event)
             populateConnectionSwitcher(); // Revert selection
             return;
         }
-        if (res == wxYES)
+        bool txOk = (res == wxYES) ? commitTransaction() : rollbackTransaction();
+        if (!txOk)
         {
-            commitTransaction();
-        }
-        else
-        {
-            rollbackTransaction();
+            populateConnectionSwitcher();
+            return;
         }
     }
 
@@ -3235,7 +3236,11 @@ void ExecuteSqlFrame::OnConnectionSwitcherSelect(wxCommandEvent& WXUNUSED(event)
     {
         try
         {
-            newDbPtr->connect(newDbPtr->getRawPassword());
+            if (!connectDatabase(newDbPtr.get(), this) || !newDbPtr->isConnected())
+            {
+                populateConnectionSwitcher();
+                return;
+            }
         }
         catch (const std::exception& e)
         {
@@ -3245,7 +3250,33 @@ void ExecuteSqlFrame::OnConnectionSwitcherSelect(wxCommandEvent& WXUNUSED(event)
         }
     }
 
-    // calling detachObserver() on the current database will close the frame, so let's not do that 
+    timerFilterDebounceM.Stop();
+    if (text_ctrl_filter)
+        text_ctrl_filter->ChangeValue(wxEmptyString);
+
+    closeBlobEditor(false);
+    if (editBlobDlgM)
+    {
+        editBlobDlgM->Destroy();
+        editBlobDlgM = nullptr;
+    }
+
+    if (grid_data && grid_data->getDataGridTable())
+    {
+        grid_data->getDataGridTable()->stopBackgroundFilter();
+        grid_data->getDataGridTable()->stopBackgroundFetch(true);
+        grid_data->getDataGridTable()->setStatement(nullptr);
+    }
+    if (statementM)
+    {
+        try { statementM->close(); } catch (...) {}
+        statementM = nullptr;
+    }
+    transactionM = nullptr;
+    executedStatementsM.clear();
+    inTransaction(false);
+
+    // calling detachObserver() on the current database will close the frame, so let's not do that
     Database* prevDatabase = databaseM;
     databasePtrM = newDbPtr;
     databaseM = newDbPtr.get();
@@ -3254,9 +3285,48 @@ void ExecuteSqlFrame::OnConnectionSwitcherSelect(wxCommandEvent& WXUNUSED(event)
         prevDatabase->detachObserver(this);
     databaseM->attachObserver(this, false);
 
-    statusbar_1->SetStatusText(databaseM->getConnectionInfoString(), 0);
+    if (grid_data)
+    {
+        grid_data->ClearGrid();
+        grid_data->onTableCleared();
+        grid_data->SetTable(new DataGridTable(statementM, databaseM), true);
+        grid_data->SetBackgroundColour(stylerManager().getDefaultStyle()->getbgColor());
+        grid_data->setupStyles();
+    }
+    if (grid_profiler_psql && grid_profiler_psql->getDataGridTable())
+    {
+        grid_profiler_psql->getDataGridTable()->setStatement(nullptr);
+        grid_profiler_psql->ClearGrid();
+        grid_profiler_psql->onTableCleared();
+        grid_profiler_psql->SetTable(new DataGridTable(nullptr, databaseM), true);
+    }
+    if (grid_profiler_rs && grid_profiler_rs->getDataGridTable())
+    {
+        grid_profiler_rs->getDataGridTable()->setStatement(nullptr);
+        grid_profiler_rs->ClearGrid();
+        grid_profiler_rs->onTableCleared();
+        grid_profiler_rs->SetTable(new DataGridTable(nullptr, databaseM), true);
+    }
+
+    profilerCheckedM = false;
+    profilerAvailableM = false;
+    updateProfilerTabVisibility();
+
+    historyPositionM = StatementHistory::get(databaseM).size();
+    localBuffer.clear();
+    clearStatsHistoryNavigationHighlight();
+
+    if (statusbar_1)
+    {
+        statusbar_1->SetStatusText(databaseM->getConnectionInfoString(), 0);
+        statusbar_1->SetStatusText("Rows fetched", 1);
+        DatabaseSecurityStatus sec = databaseM->getSecurityProtocolStatus();
+        statusbar_1->SetStatusText(wxString::Format("WireCrypt: %s (%s)", sec.wireEncryption.c_str(), sec.authPlugin.c_str()), 2);
+        statusbar_1->SetStatusText("Transaction status", 3);
+    }
 
     updateEnvironmentBanner();
+    populateConnectionSwitcher();
     setKeywords();
     updateFilterCountLabel();
 
@@ -3440,6 +3510,24 @@ void ExecuteSqlFrame::updateStatsHistoryTabVisibility()
     {
         notebook_1->RemovePage(static_cast<size_t>(histIdx));
         notebook_pane_stats_history->Hide();
+    }
+}
+
+void ExecuteSqlFrame::updateProfilerTabVisibility()
+{
+    if (!notebook_1 || !notebook_pane_3)
+        return;
+    bool showProfilerTab = databaseM && databaseM->getODSVersion().isFB50OrHigher();
+    int profIdx = notebook_1->FindPage(notebook_pane_3);
+    if (showProfilerTab && profIdx == wxNOT_FOUND)
+    {
+        notebook_pane_3->Show();
+        notebook_1->AddPage(notebook_pane_3, _("Profiler"));
+    }
+    else if (!showProfilerTab && profIdx != wxNOT_FOUND)
+    {
+        notebook_1->RemovePage(static_cast<size_t>(profIdx));
+        notebook_pane_3->Hide();
     }
 }
 
@@ -5314,8 +5402,12 @@ void ExecuteSqlFrame::update()
         Close();
         return;
     }
+    if (databaseM && statusbar_1)
+        statusbar_1->SetStatusText(databaseM->getConnectionInfoString(), 0);
     updateEnvironmentBanner();
+    populateConnectionSwitcher();
     updateStatsHistoryTabVisibility();
+    updateProfilerTabVisibility();
     setupStyles();
 }
 

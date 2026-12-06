@@ -2521,7 +2521,7 @@ bool Database::isStagingEnvironment() const
     return getEnvironmentProfile() == "staging";
 }
 
-const wxString Database::getEnvironmentSuffix() const
+wxString Database::getEnvironmentSuffix() const
 {
     if (isProductionEnvironment())
         return wxString(" [PROD]");
