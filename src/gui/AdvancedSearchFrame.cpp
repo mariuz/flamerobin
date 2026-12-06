@@ -329,7 +329,7 @@ bool AdvancedSearchFrame::match(CriteriaItem::Type type, const wxString& text)
 }
 
 // OBSERVER functions
-void AdvancedSearchFrame::update()
+void AdvancedSearchFrame::update(Subject*)
 {
 }
 

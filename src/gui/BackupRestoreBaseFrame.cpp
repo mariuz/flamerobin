@@ -374,7 +374,7 @@ void BackupRestoreBaseFrame::subjectRemoved(Subject* subject)
         Close();
 }
 
-void BackupRestoreBaseFrame::update()
+void BackupRestoreBaseFrame::update(Subject*)
 {
     DatabasePtr db = getDatabase();
     if (db)

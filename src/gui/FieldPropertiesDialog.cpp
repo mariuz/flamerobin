@@ -283,7 +283,7 @@ void FieldPropertiesDialog::subjectRemoved(Subject* subject)
     }
 }
 
-void FieldPropertiesDialog::update()
+void FieldPropertiesDialog::update(Subject*)
 {
     updateControls();
 }

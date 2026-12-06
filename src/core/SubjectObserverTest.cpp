@@ -75,11 +75,13 @@ class SafeObserver : public Observer
 {
 public:
     Subject* rawPtrM;
+    Subject* lastUpdatedSubjectM;
     int updateCallCount;
     int subjectRemovedCallCount;
 
     SafeObserver()
-        : rawPtrM(nullptr), updateCallCount(0), subjectRemovedCallCount(0)
+        : rawPtrM(nullptr), lastUpdatedSubjectM(nullptr),
+          updateCallCount(0), subjectRemovedCallCount(0)
     {
     }
 
@@ -96,14 +98,15 @@ public:
     }
 
 protected:
-    virtual void update() override
+    virtual void update(Subject* subject) override
     {
+        lastUpdatedSubjectM = subject;
         ++updateCallCount;
     }
 
     // Correctly clears the raw pointer when the subject is removed/destroyed.
     // This is the fix for issue #436.
-    virtual void subjectRemoved(Subject* /*subject*/) override
+    virtual void subjectRemoved(Subject*) override
     {
         rawPtrM = nullptr;
         ++subjectRemovedCallCount;
@@ -198,6 +201,27 @@ int main()
         // subjectRemoved() must have been called once per subject.
         ok = check(obs.subjectRemovedCallCount == 2,
             "two subjects: subjectRemoved() called for each") && ok;
+    }
+
+    // Test 6: Observer::update(Subject*) receives the notifying Subject*
+    // from both attachObserver(..., true) and notifyObservers().
+    {
+        TestSubject s1;
+        TestSubject s2;
+        SafeObserver obs;
+
+        s1.attachObserver(&obs, true);
+        ok = check(obs.updateCallCount == 1 && obs.lastUpdatedSubjectM == &s1,
+            "attachObserver(true) passes s1 to update(Subject*)") && ok;
+
+        s2.attachObserver(&obs, false);
+        s2.notifyObservers();
+        ok = check(obs.updateCallCount == 2 && obs.lastUpdatedSubjectM == &s2,
+            "notifyObservers() passes s2 to update(Subject*)") && ok;
+
+        s1.notifyObservers();
+        ok = check(obs.updateCallCount == 3 && obs.lastUpdatedSubjectM == &s1,
+            "notifyObservers() passes s1 to update(Subject*)") && ok;
     }
 
     return ok ? 0 : 1;

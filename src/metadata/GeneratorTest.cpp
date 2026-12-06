@@ -241,7 +241,7 @@ class CountingObserver : public Observer
 {
 public:
     int updates = 0;
-    void update() override { ++updates; }
+    void update(Subject*) override { ++updates; }
 };
 
 bool check(bool condition, const char* testName)
@@ -453,7 +453,7 @@ FRConfig& config()
 wxFileName FRConfig::getConfigFileName() const { return wxFileName(); }
 ConfigCache::ConfigCache(Config&) {}
 void ConfigCache::ensureCacheValid() {}
-void ConfigCache::update() {}
+void ConfigCache::update(Subject*) {}
 void ConfigCache::loadFromConfig() {}
 
 int main()

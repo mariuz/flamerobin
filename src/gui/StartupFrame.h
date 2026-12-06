@@ -31,11 +31,10 @@
 
 class StartupThread;
 
-class StartupFrame: public ShutdownStartupBaseFrame {
+class StartupFrame: public ShutdownStartupBaseFrame
+{
     friend class StartupThread;
 private:
-
-
     virtual void createControls();
     virtual void layoutControls();
     virtual void updateControls();

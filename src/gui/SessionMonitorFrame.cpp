@@ -219,7 +219,7 @@ void SessionMonitorFrame::subjectRemoved(Subject* subject)
     }
 }
 
-void SessionMonitorFrame::update()
+void SessionMonitorFrame::update(Subject*)
 {
 }
 

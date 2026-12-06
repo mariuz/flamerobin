@@ -61,8 +61,6 @@ class SubjectLocker
 {
 private:
     Subject* subjectM;
-protected:
-    Subject* getSubject();
     void setSubject(Subject* subject);
 public:
     SubjectLocker(Subject* subject);

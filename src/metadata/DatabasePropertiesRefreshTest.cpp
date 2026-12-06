@@ -54,7 +54,7 @@ public:
     int updateCalls;
     TestPropertiesObserver() : updateCalls(0) {}
 
-    virtual void update() override
+    virtual void update(Subject*) override
     {
         ++updateCalls;
     }
@@ -198,7 +198,7 @@ int main()
         public:
             Database* databaseM = nullptr;
             bool closed = false;
-            virtual void update() override {}
+            virtual void update(Subject*) override {}
             virtual void subjectRemoved(Subject* subject) override
             {
                 if (subject == databaseM)

@@ -58,7 +58,7 @@ void Subject::attachObserver(Observer* observer, bool callUpdate)
         observer->addSubject(this);
         observersM.push_back(observer);
         if (callUpdate)
-            observer->doUpdate();
+            observer->doUpdate(this);
     }
 }
 
@@ -107,7 +107,7 @@ void Subject::notifyObservers()
         for (ObserverList::iterator it = orig.begin(); it != orig.end(); ++it)
         {
             if (isObservedBy(*it))
-                (*it)->doUpdate();
+                (*it)->doUpdate(this);
         }
         needsNotifyObjectsM = false;
     }
@@ -164,11 +164,6 @@ SubjectLocker::~SubjectLocker()
     {
         // Do not let exceptions escape from destructor (causes std::terminate)
     }
-}
-
-Subject* SubjectLocker::getSubject()
-{
-    return subjectM;
 }
 
 void SubjectLocker::setSubject(Subject* subject)

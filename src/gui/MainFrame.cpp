@@ -230,10 +230,6 @@ void MainFrame::buildMainMenu()
     databaseMenuM->AppendSeparator();
     // the items above stay, OnMainMenuOpen() rebuilds the ones below
     databaseMenuFixedItemsM = databaseMenuM->GetMenuItemCount();
-    databaseMenuM->Append(Cmds::Menu_CompareSchemas, _("Compare database &schemas..."));
-    databaseMenuM->Append(Cmds::Menu_SessionMonitor, _("Live Session & Transaction Monitor..."));
-    databaseMenuM->Append(Cmds::Menu_DatabaseMaintenanceDashboard, _("Maintenance & Health Dashboard..."));
-    databaseMenuM->AppendSeparator();
     menuBarM->Append(databaseMenuM, _("&Database"));
 
 #ifdef __WXMAC__

@@ -980,8 +980,6 @@ void MetadataTemplateCmdHandler::handleTemplateCmd(TemplateProcessor *tp,
             processedText += db->getConnectionString();
         else if (cmdParams[0] == "session_timezone")
             processedText += db->getDefaultTimezone().name;
-        else if (cmdParams[0] == "database_timezone")
-            processedText += db->getDatabaseTimezone().name;
         else if (cmdParams[0] == "ods_version")
         {
             processedText += wxString() << db->getODSVersion().Major();

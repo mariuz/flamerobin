@@ -114,7 +114,7 @@ private:
     wxButton* button_close;
 
     virtual void subjectRemoved(Subject* subject) override;
-    virtual void update() override;
+    virtual void update(Subject* subject) override;
 
     void loadMonitoringData();
     void updateAttachmentsUI();

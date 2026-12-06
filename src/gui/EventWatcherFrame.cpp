@@ -278,7 +278,7 @@ void EventWatcherFrame::subjectRemoved(Subject* subject)
         Close();
 }
 
-void EventWatcherFrame::update()
+void EventWatcherFrame::update(Subject*)
 {
     DatabasePtr db = getDatabase();
     if (!db || !db->isConnected())

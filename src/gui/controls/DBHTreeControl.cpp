@@ -76,28 +76,29 @@ namespace {
 class DBHTreeConfigCache: public ConfigCache, public Subject
 {
 private:
-    bool allowDragM;
-    bool hideDisconnectedDatabasesM;
-    bool showColumnParamCountM;
-    bool showColumnsM;
-    int showComputedM;
-    int showDomainsM;
-    bool showOneNodeIndicesM;
-    bool showServerDatabaseCountM;
-    bool showSystemDomainsM;
-    bool showSystemIndicesM;
-    bool showSystemPackagesM;
-    bool showSystemRolesM;
-    bool showSystemTablesM;
-    bool sortDatabasesM;
-    bool sortServersM;
-    bool sqlKeywordsUpperCaseM;
-    int treeObjectOrderM;
+    bool allowDragM = false;
+    bool hideDisconnectedDatabasesM = false;
+    bool showColumnParamCountM = false;
+    bool showColumnsM = true;
+    int showComputedM = 1;
+    int showDomainsM = 2;
+    bool showOneNodeIndicesM = true;
+    bool showServerDatabaseCountM = false;
+    bool showSystemDomainsM = false;
+    bool showSystemIndicesM = false;
+    bool showSystemPackagesM = false;
+    bool showSystemRolesM = false;
+    bool showSystemTablesM = false;
+    bool sortDatabasesM = true;
+    bool sortServersM = true;
+    bool sqlKeywordsUpperCaseM = true;
+    wxString treeFontDescriptionM;
+    int treeObjectOrderM = 0;
     template<typename T>
     unsigned setValue(T& field, T newValue);
 protected:
     virtual void loadFromConfig();
-    virtual void update();
+    virtual void update(Subject* subject);
 public:
     DBHTreeConfigCache();
 
@@ -110,6 +111,7 @@ public:
     bool getShowServerDatabaseCount() const { return showServerDatabaseCountM; }
     bool getSortDatabases() const { return sortDatabasesM; }
     bool getSortServers() const { return sortServersM; }
+    const wxString& getTreeFontDescription() const { return treeFontDescriptionM; }
 };
 
 DBHTreeConfigCache::DBHTreeConfigCache()
@@ -143,6 +145,8 @@ void DBHTreeConfigCache::loadFromConfig()
         cfg.get("OrderDatabasesInTree", true));
     changes += setValue(sortServersM,
         cfg.get("OrderServersInTree", true));
+    changes += setValue(treeFontDescriptionM,
+        cfg.get("TreeFont", wxString()));
     // these aren't surfaced by methods, but needed to cause observing tree
     // nodes to update themselves
     changes += setValue(showOneNodeIndicesM,
@@ -179,9 +183,9 @@ unsigned DBHTreeConfigCache::setValue(T& field, T newValue)
     return 1;
 }
 
-void DBHTreeConfigCache::update()
+void DBHTreeConfigCache::update(Subject* subject)
 {
-    ConfigCache::update();
+    ConfigCache::update(subject);
     // load changed settings immediately and notify observers 
     loadFromConfig();
 }
@@ -311,7 +315,7 @@ private:
     bool sortChildrenM;
     bool nodeConfigSensitiveM;
 
-    void setNodeProperties(MetadataItem* metadataItem, const wxArtID& artId);
+    void setNodeProperties(const MetadataItem& metadataItem, const wxArtID& artId);
 protected:
     virtual void defaultAction();
 public:
@@ -397,20 +401,29 @@ void DBHTreeItemVisitor::defaultAction()
     wxASSERT_MSG(false, "DBHTreeItemVisitor::visit[Classname]() missing");
 }
 
-void DBHTreeItemVisitor::setNodeProperties(MetadataItem* metadataItem,
+void DBHTreeItemVisitor::setNodeProperties(const MetadataItem& metadataItem,
     const wxArtID& artId)
 {
-    wxASSERT(metadataItem);
     nodeVisibleM = true;
-    nodeTextBoldM = false;
+    // see below
+    //nodeTextBoldM = false;
 
     nodeImageIndexM = DBHTreeImageList::get().getImageIndex(artId);
 
-    size_t childCount = metadataItem->getChildrenCount();
+    size_t childCount = metadataItem.getChildrenCount();
+    // fix the annoying inconsistency where the font style of a node
+    // depends on whether the last line of DBHTreeItemData::update()
+    // has been reached yet (then it's bold) or not (then it's regular)
+    //
+    // it looks silly to have a table node with bold font (columns have
+    // been loaded) underneath a tables node which is not bold, therefore
+    // do what FR has always done: let collections with children have
+    // nodes with bold font
+    nodeTextBoldM = childCount > 0;
     // don't touch node caption if it has already been set
     if (nodeTextM.empty())
     {
-        nodeTextM = metadataItem->getName_();
+        nodeTextM = metadataItem.getName_();
         if (childCount)
             nodeTextM << " (" << childCount << ")";
     }
@@ -421,27 +434,27 @@ void DBHTreeItemVisitor::setNodeProperties(MetadataItem* metadataItem,
 
 void DBHTreeItemVisitor::visitCharacterSet(CharacterSet& characterset)
 {
-    setNodeProperties(&characterset, ART_CharacterSet);
+    setNodeProperties(characterset, ART_CharacterSet);
 }
 
 void DBHTreeItemVisitor::visitCharacterSets(CharacterSets& charactersets)
 {
-    setNodeProperties(&charactersets, ART_CharacterSets);
+    setNodeProperties(charactersets, ART_CharacterSets);
 }
 
 void DBHTreeItemVisitor::visitCollation(Collation& collation)
 {
-    setNodeProperties(&collation, ART_Collation);
+    setNodeProperties(collation, ART_Collation);
 }
 
 void DBHTreeItemVisitor::visitSysCollations(SysCollations& collations)
 {
-    setNodeProperties(&collations, ART_Collations);
+    setNodeProperties(collations, ART_Collations);
 }
 
 void DBHTreeItemVisitor::visitCollations(Collations& collations)
 {
-    setNodeProperties(&collations, ART_Collations);
+    setNodeProperties(collations, ART_Collations);
 }
 
 void DBHTreeItemVisitor::visitColumn(Column& column)
@@ -477,7 +490,7 @@ void DBHTreeItemVisitor::visitColumn(Column& column)
         artId = ART_Computed;
 
     // set remaining default properties, nodeTextM will not be touched
-    setNodeProperties(&column, artId);
+    setNodeProperties(column, artId);
 }
 
 void DBHTreeItemVisitor::visitDatabase(Database& database)
@@ -486,13 +499,15 @@ void DBHTreeItemVisitor::visitDatabase(Database& database)
     bool connected = database.isConnected();
     wxArtID artId = connected ?
         ART_DatabaseConnected : ART_DatabaseDisconnected;
-    setNodeProperties(&database, artId);
+    setNodeProperties(database, artId);
 
     nodeTextM += database.getEnvironmentSuffix();
 
     // hide disconnected databases
     if (DBHTreeConfigCache::get().getHideDisconnectedDatabases())
         nodeVisibleM = connected;
+    // keep connected database nodes bold even when collapsed
+    nodeTextBoldM = connected;
     // show Collection nodes even though Database::getChildrenCount() returns 0
     showChildrenM = true;
     // update if settings change: "Show system roles/tables in tree"
@@ -503,7 +518,7 @@ void DBHTreeItemVisitor::visitDomain(Domain& domain)
 {
         // skip autogenerated domains
     nodeVisibleM = !domain.isSystem();
-    setNodeProperties(&domain, domain.isSystem() ? ART_SystemDomain : ART_Domain);
+    setNodeProperties(domain, domain.isSystem() ? ART_SystemDomain : ART_Domain);
     if (!nodeVisibleM)
         return;
         // node text: domain_name + domain_datatype [+ "not null"]
@@ -521,27 +536,27 @@ void DBHTreeItemVisitor::visitDomain(Domain& domain)
 
 void DBHTreeItemVisitor::visitDomains(Domains& domains)
 {
-    setNodeProperties(&domains, ART_Domains);
+    setNodeProperties(domains, ART_Domains);
 }
 
 void DBHTreeItemVisitor::visitSysDomains(SysDomains& domains)
 {
-    setNodeProperties(&domains, ART_SystemDomains);
+    setNodeProperties(domains, ART_SystemDomains);
 }
 
 void DBHTreeItemVisitor::visitException(Exception& exception)
 {
-    setNodeProperties(&exception, ART_Exception);
+    setNodeProperties(exception, ART_Exception);
 }
 
 void DBHTreeItemVisitor::visitExceptions(Exceptions& exceptions)
 {
-    setNodeProperties(&exceptions, ART_Exceptions);
+    setNodeProperties(exceptions, ART_Exceptions);
 }
 
 void DBHTreeItemVisitor::visitFunctionSQL(FunctionSQL& function)
 {
-    setNodeProperties(&function, ART_Function);
+    setNodeProperties(function, ART_Function);
     if (function.childrenLoaded())
     {
         // make node caption bold when parameter data is loaded
@@ -572,12 +587,12 @@ void DBHTreeItemVisitor::visitFunctionSQL(FunctionSQL& function)
 
 void DBHTreeItemVisitor::visitFunctionSQLs(FunctionSQLs& functions)
 {
-    setNodeProperties(&functions, ART_Functions);
+    setNodeProperties(functions, ART_Functions);
 }
 
 void DBHTreeItemVisitor::visitUDF(UDF& function)
 {
-    setNodeProperties(&function, ART_UDF);
+    setNodeProperties(function, ART_UDF);
     if (function.childrenLoaded())
     {
         // make node caption bold when parameter data is loaded
@@ -608,17 +623,17 @@ void DBHTreeItemVisitor::visitUDF(UDF& function)
 
 void DBHTreeItemVisitor::visitUDFs(UDFs& functions)
 {
-    setNodeProperties(&functions, ART_UDFs);
+    setNodeProperties(functions, ART_UDFs);
 }
 
 void DBHTreeItemVisitor::visitUser(User& user)
 {
-    setNodeProperties(&user, ART_User);
+    setNodeProperties(user, ART_User);
 }
 
 void DBHTreeItemVisitor::visitUsers(Users& users)
 {
-    setNodeProperties(&users, ART_Users);
+    setNodeProperties(users, ART_Users);
 }
 
 void DBHTreeItemVisitor::visitGenerator(Generator& generator)
@@ -631,12 +646,12 @@ void DBHTreeItemVisitor::visitGenerator(Generator& generator)
         nodeTextM << generator.getValue();
     }
     // set remaining default properties, nodeTextM will not be touched
-    setNodeProperties(&generator, ART_Generator);
+    setNodeProperties(generator, ART_Generator);
 }
 
 void DBHTreeItemVisitor::visitGenerators(Generators& generators)
 {
-    setNodeProperties(&generators, ART_Generators);
+    setNodeProperties(generators, ART_Generators);
 }
 
 void DBHTreeItemVisitor::visitMethod(Method& method)
@@ -644,7 +659,7 @@ void DBHTreeItemVisitor::visitMethod(Method& method)
     bool isFunction = method.isFunction();
     nodeTextM = (isFunction ? "Function " : " Procedure ") + method.getName_();
 
-    setNodeProperties(&method,
+    setNodeProperties(method,
         isFunction ? ART_Function : ART_Procedure);
 }
 
@@ -659,13 +674,13 @@ void DBHTreeItemVisitor::visitParameter(Parameter& parameter)
             << " " << SqlTokenizer::getKeyword(kwNULL);
     }
     // set remaining default properties, nodeTextM will not be touched
-    setNodeProperties(&parameter,
+    setNodeProperties(parameter,
         isOutput ? ART_ParameterOutput : ART_ParameterInput);
 }
 
 void DBHTreeItemVisitor::visitPackage(Package& package)
 {
-    setNodeProperties(&package, ART_Package);
+    setNodeProperties(package, ART_Package);
    
    if (package.childrenLoaded())
     {
@@ -697,17 +712,17 @@ void DBHTreeItemVisitor::visitPackage(Package& package)
 
 void DBHTreeItemVisitor::visitPackages(Packages& packages)
 {
-    setNodeProperties(&packages, ART_Packages); 
+    setNodeProperties(packages, ART_Packages); 
 }
 
 void DBHTreeItemVisitor::visitSysPackages(SysPackages& packages)
 {
-    setNodeProperties(&packages, ART_SystemPackages);
+    setNodeProperties(packages, ART_SystemPackages);
 }
 
 void DBHTreeItemVisitor::visitProcedure(Procedure& procedure)
 {
-    setNodeProperties(&procedure, ART_Procedure);
+    setNodeProperties(procedure, ART_Procedure);
     if (procedure.childrenLoaded())
     {
         // make node caption bold when parameter data is loaded
@@ -737,43 +752,43 @@ void DBHTreeItemVisitor::visitProcedure(Procedure& procedure)
 
 void DBHTreeItemVisitor::visitProcedures(Procedures& procedures)
 {
-    setNodeProperties(&procedures, ART_Procedures);
+    setNodeProperties(procedures, ART_Procedures);
 }
 
 void DBHTreeItemVisitor::visitPublication(Publication& publication)
 {
-    setNodeProperties(&publication, ART_Publication);
+    setNodeProperties(publication, ART_Publication);
 }
 
 void DBHTreeItemVisitor::visitPublications(Publications& publications)
 {
-    setNodeProperties(&publications, ART_Publications);
+    setNodeProperties(publications, ART_Publications);
 }
 
 void DBHTreeItemVisitor::visitReplication(Replication& replication)
 {
-    setNodeProperties(&replication, ART_Replication);
+    setNodeProperties(replication, ART_Replication);
 }
 
 void DBHTreeItemVisitor::visitRole(Role& role)
 {
-    setNodeProperties(&role,
+    setNodeProperties(role,
         role.isSystem() ? ART_SystemRole : ART_Role);
 }
 
 void DBHTreeItemVisitor::visitRoles(Roles& roles)
 {
-    setNodeProperties(&roles, ART_Roles);
+    setNodeProperties(roles, ART_Roles);
 }
 
 void DBHTreeItemVisitor::visitSysRoles(SysRoles& roles)
 {
-    setNodeProperties(&roles, ART_SystemRoles);
+    setNodeProperties(roles, ART_SystemRoles);
 }
 
 void DBHTreeItemVisitor::visitRoot(Root& root)
 {
-    setNodeProperties(&root, ART_Root);
+    setNodeProperties(root, ART_Root);
     // make root node caption bold even if it has no registered servers
     nodeTextBoldM = true;
     // show Server nodes even though Root::getChildrenCount() returns 0
@@ -785,7 +800,7 @@ void DBHTreeItemVisitor::visitRoot(Root& root)
 
 void DBHTreeItemVisitor::visitServer(Server& server)
 {
-    setNodeProperties(&server, ART_Server);
+    setNodeProperties(server, ART_Server);
 
     // show number of (parameters?)connected) databases?
     DatabasePtrs databases = server.getDatabases();
@@ -811,12 +826,12 @@ void DBHTreeItemVisitor::visitServer(Server& server)
 
 void DBHTreeItemVisitor::visitSysTables(SysTables& tables)
 {
-    setNodeProperties(&tables, ART_SystemTables); 
+    setNodeProperties(tables, ART_SystemTables); 
 }
 
 void DBHTreeItemVisitor::visitGTTable(GTTable& table)
 {
-    setNodeProperties(&table, ART_GlobalTemporary);
+    setNodeProperties(table, ART_GlobalTemporary);
 
     if (table.childrenLoaded())
     {
@@ -838,13 +853,12 @@ void DBHTreeItemVisitor::visitGTTable(GTTable& table)
 
 void DBHTreeItemVisitor::visitGTTables(GTTables& tables)
 {
-    setNodeProperties(&tables, ART_GlobalTemporaries);
-
+    setNodeProperties(tables, ART_GlobalTemporaries);
 }
 
 void DBHTreeItemVisitor::visitTable(Table& table)
 {
-    setNodeProperties(&table, ART_Table);
+    setNodeProperties(table, ART_Table);
     if (table.childrenLoaded())
     {
         // make node caption bold when column data has been loaded
@@ -866,12 +880,12 @@ void DBHTreeItemVisitor::visitTable(Table& table)
 
 void DBHTreeItemVisitor::visitTables(Tables& tables)
 {
-    setNodeProperties(&tables, ART_Tables);
+    setNodeProperties(tables, ART_Tables);
 }
 
 void DBHTreeItemVisitor::visitSysTable(SysTable& table)
 {
-    setNodeProperties(&table, ART_SystemTable);
+    setNodeProperties(table, ART_SystemTable);
     if (table.childrenLoaded())
     {
         // make node caption bold when column data has been loaded
@@ -893,39 +907,39 @@ void DBHTreeItemVisitor::visitSysTable(SysTable& table)
 void DBHTreeItemVisitor::visitDMLTrigger(DMLTrigger& trigger)
 {
     nodeEnabledM = trigger.getActive();
-    setNodeProperties(&trigger, ART_DMLTrigger);
+    setNodeProperties(trigger, ART_DMLTrigger);
 }
 
 void DBHTreeItemVisitor::visitDMLTriggers(DMLTriggers& triggers)
 {
-    setNodeProperties(&triggers, ART_DMLTriggers);
+    setNodeProperties(triggers, ART_DMLTriggers);
 }
 
 void DBHTreeItemVisitor::visitDBTrigger(DBTrigger& trigger)
 {
     nodeEnabledM = trigger.getActive();
-    setNodeProperties(&trigger, ART_DBTrigger);
+    setNodeProperties(trigger, ART_DBTrigger);
 }
 
 void DBHTreeItemVisitor::visitDBTriggers(DBTriggers& triggers)
 {
-    setNodeProperties(&triggers, ART_DBTriggers); 
+    setNodeProperties(triggers, ART_DBTriggers); 
 }
 
 void DBHTreeItemVisitor::visitDDLTrigger(DDLTrigger& trigger)
 {
     nodeEnabledM = trigger.getActive();
-    setNodeProperties(&trigger, ART_DDLTrigger);
+    setNodeProperties(trigger, ART_DDLTrigger);
 }
 
 void DBHTreeItemVisitor::visitDDLTriggers(DDLTriggers& triggers)
 {
-    setNodeProperties(&triggers, ART_DDLTriggers); 
+    setNodeProperties(triggers, ART_DDLTriggers); 
 }
 
 void DBHTreeItemVisitor::visitView(View& view)
 {
-    setNodeProperties(&view, ART_View);
+    setNodeProperties(view, ART_View);
     if (view.childrenLoaded())
     {
         // make node caption bold when column data has been loaded
@@ -946,7 +960,7 @@ void DBHTreeItemVisitor::visitView(View& view)
 
 void DBHTreeItemVisitor::visitViews(Views& views)
 {
-    setNodeProperties(&views, ART_Views);
+    setNodeProperties(views, ART_Views);
 }
 
 void DBHTreeItemVisitor::visitIndex(Index& index)
@@ -954,22 +968,22 @@ void DBHTreeItemVisitor::visitIndex(Index& index)
     nodeEnabledM = index.isActive();
     
     //setNodeProperties(&index, index.isSystem() ? ART_SystemIndex : ART_Index);
-    setNodeProperties(&index, ART_Index);
+    setNodeProperties(index, ART_Index);
 }
 
 void DBHTreeItemVisitor::visitIndices(Indices& indices)
 {
-    setNodeProperties(&indices, ART_Indices);
+    setNodeProperties(indices, ART_Indices);
 }
 
 void DBHTreeItemVisitor::visitSysIndices(SysIndices& sysIndices)
 {
-    setNodeProperties(&sysIndices, ART_SystemIndices);
+    setNodeProperties(sysIndices, ART_SystemIndices);
 }
 
 void DBHTreeItemVisitor::visitUsrIndices(UsrIndices& usrIndices)
 {
-    setNodeProperties(&usrIndices, ART_Indices);
+    setNodeProperties(usrIndices, ART_Indices);
 }
 
 // TreeSelectionRestorer class
@@ -1039,7 +1053,7 @@ private:
     DBHTreeControl* treeM;
     MetadataItem* observedItemM;
 protected:
-    virtual void update() override;
+    virtual void update(Subject* subject) override;
     // Fix for issue #436: clear observedItemM when the subject (MetadataItem)
     // is destroyed (e.g. when a trigger is dropped via SQL).  Without this
     // override the pointer becomes dangling and causes a read-access violation
@@ -1173,7 +1187,7 @@ struct MetadataItemSorter
 
 //! parent nodes are responsible for "insert" / "delete"
 //! node is responsible for "update"
-void DBHTreeItemData::update()
+void DBHTreeItemData::update(Subject*)
 {
     wxTreeItemId id = GetId();
     if (!id.IsOk())
@@ -1335,10 +1349,6 @@ void DBHTreeItemData::update()
             //treeM->SetItemTextColour(id, wxSYS_COLOUR_GRAYTEXT);
         else
             treeM->SetItemTextColour(id, wxSystemSettings::GetColour(wxSYS_COLOUR_CAPTIONTEXT));
-        
-
-
-
 
         return;
     }
@@ -1387,7 +1397,6 @@ void DBHTreeItemData::update()
 
     treeM->SetItemBold(id, tivObject.getNodeTextBold()
         || treeM->ItemHasChildren(id));
-    //treeM->SetBackgroundColour(wxYELLOW);
 }
 
 BEGIN_EVENT_TABLE(DBHTreeControl, wxTreeCtrl)
@@ -1489,7 +1498,7 @@ void DBHTreeControl::OnTreeItemExpanding(wxTreeEvent& event)
 
 DBHTreeControl::DBHTreeControl(wxWindow* parent, const wxPoint& pos,
         const wxSize& size, long style)
-    : wxTreeCtrl(parent, ID_tree_ctrl, pos, size, style), ConfigCache(config())
+    : wxTreeCtrl(parent, ID_tree_ctrl, pos, size, style), Observer()
 {
     allowContextMenuM = true;
 /*  FIXME: dows not play nice with wxGenericImageList...
@@ -1501,19 +1510,17 @@ DBHTreeControl::DBHTreeControl(wxWindow* parent, const wxPoint& pos,
     SetImageList(&DBHTreeImageList::get());
 
     defaultFontM = GetFont();
-    loadFromConfig();
+    DBHTreeConfigCache::get().attachObserver(this, true);
 }
 
-void DBHTreeControl::loadFromConfig()
+DBHTreeControl::~DBHTreeControl()
 {
-    applyFont(config().get("TreeFont", wxString()));
+    DBHTreeConfigCache::get().detachObserver(this);
 }
 
-void DBHTreeControl::update()
+void DBHTreeControl::update(Subject*)
 {
-    ConfigCache::update();
-    // apply a changed tree font immediately, not on next use
-    loadFromConfig();
+    applyFont(DBHTreeConfigCache::get().getTreeFontDescription());
 }
 
 void DBHTreeControl::applyFont(const wxString& fontDesc)

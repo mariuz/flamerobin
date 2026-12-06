@@ -555,7 +555,7 @@ void DataGeneratorFrame::subjectRemoved(Subject* subject)
         Close();
 }
 
-void DataGeneratorFrame::update()
+void DataGeneratorFrame::update(Subject*)
 {
     if (!databaseM->isConnected())
         Close();

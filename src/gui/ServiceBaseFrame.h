@@ -94,7 +94,7 @@ private:
 
     // observer stuff
     virtual void subjectRemoved(Subject* subject);
-    virtual void update();
+    virtual void update(Subject* subject);
 
 protected:
     wxPanel* panel_controls;

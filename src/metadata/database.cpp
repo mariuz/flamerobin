@@ -2854,8 +2854,6 @@ void Database::loadDefaultTimezone()
         std::lock_guard<std::mutex> lock(timezoneDataMutexM);
         defaultTimezoneM.name.clear();
         defaultTimezoneM.id = 0;
-        databaseTimezoneM.name.clear();
-        databaseTimezoneM.id = 0;
         defaultTimezonesLoadedM = true;
         return;
     }
@@ -2884,30 +2882,6 @@ void Database::loadDefaultTimezone()
     {
     }
 
-    // Database Timezone
-    try
-    {
-        fr::IStatementPtr& st2 = loader->getStatement(
-            "select z.RDB$TIME_ZONE_ID, "
-            "       z.RDB$TIME_ZONE_NAME "
-            "from RDB$TIME_ZONES z "
-            "where z.RDB$TIME_ZONE_NAME = RDB$GET_CONTEXT('SYSTEM', 'DATABASE_TIMEZONE');");
-
-        st2->execute();
-        if (st2->fetch())
-        {
-            tzId = st2->getInt32(0);
-            tzName = st2->getString(1);
-
-            std::lock_guard<std::mutex> lock(timezoneDataMutexM);
-            databaseTimezoneM.id = tzId;
-            databaseTimezoneM.name = std2wxIdentifier(tzName, converter);
-        }
-    }
-    catch (...)
-    {
-    }
-
     {
         std::lock_guard<std::mutex> lock(timezoneDataMutexM);
         defaultTimezonesLoadedM = true;
@@ -2928,8 +2902,6 @@ void Database::clearTimezones(bool clearDefaultTimezone)
     {
         defaultTimezoneM.name.clear();
         defaultTimezoneM.id = 0;
-        databaseTimezoneM.name.clear();
-        databaseTimezoneM.id = 0;
         defaultTimezonesLoadedM = false;
     }
 }
@@ -3008,13 +2980,6 @@ TimezoneInfo Database::getDefaultTimezone()
     return defaultTimezoneM;
 }
 
-TimezoneInfo Database::getDatabaseTimezone()
-{
-    loadDefaultTimezone();
-    std::lock_guard<std::mutex> lock(timezoneDataMutexM);
-    return databaseTimezoneM;
-}
-
 wxString Database::getTimezoneName(int timezone)
 {
     // Check the decoded-name cache first (avoids both vector scan and API call
@@ -3084,19 +3049,44 @@ DatabaseSecurityStatus Database::getSecurityProtocolStatus()
             auto tr = dalDb->createTransaction();
             tr->start();
             auto st = dalDb->createStatement(tr);
-            st->prepare("SELECT MON$REMOTE_PROTOCOL, MON$REMOTE_ADDRESS, MON$WIRE_CRYPT, MON$AUTH_METHOD "
-                        "FROM MON$ATTACHMENTS WHERE MON$ATTACHMENT_ID = CURRENT_ATTACHMENT;");
+
+            const bool isFB30 = getODSVersion().isFB30OrHigher();
+            const bool isFB40 = getODSVersion().isFB40OrHigher();
+
+            std::string stmt = "SELECT TRIM(MON$REMOTE_PROTOCOL), TRIM(MON$REMOTE_ADDRESS), ";
+            stmt += isFB30 ? "MON$WIRE_ENCRYPTED" : "NULL";
+            stmt += ", ";
+            stmt += isFB40 ? "TRIM(MON$WIRE_CRYPT_PLUGIN)" : "NULL";
+            stmt += ", ";
+            stmt += isFB30 ? "TRIM(MON$AUTH_METHOD)" : "NULL";
+            stmt += " FROM MON$ATTACHMENTS WHERE MON$ATTACHMENT_ID = CURRENT_CONNECTION;";
+
+            st->prepare(stmt);
             st->execute();
             if (st->fetch())
             {
-                if (!st->isNull(0)) status.remoteProtocol = wxString::FromUTF8(st->getString(0).c_str());
-                if (!st->isNull(1)) status.remoteAddress = wxString::FromUTF8(st->getString(1).c_str());
-                if (!st->isNull(2))
+                status.remoteProtocol = !st->isNull(0)
+                    ? wxString::FromUTF8(st->getString(0).c_str())
+                    : _("Embedded");
+                status.remoteAddress = !st->isNull(1)
+                    ? wxString::FromUTF8(st->getString(1).c_str())
+                    : _("Local");
+
+                if (isFB30)
                 {
-                    bool crypt = st->getBool(2);
-                    status.wireEncryption = crypt ? _("Enabled") : _("Disabled");
+                    bool encrypted = (!st->isNull(2) && st->getBool(2))
+                        || (!st->isNull(3) && !st->getString(3).empty());
+                    status.wireEncryption = encrypted ? _("Enabled") : _("Disabled");
                 }
-                if (!st->isNull(3)) status.authPlugin = wxString::FromUTF8(st->getString(3).c_str());
+                else
+                {
+                    status.wireEncryption = _("N/A");
+                }
+
+                if (!st->isNull(4))
+                    status.authPlugin = wxString::FromUTF8(st->getString(4).c_str());
+                else if (!isFB30)
+                    status.authPlugin = _("Legacy");
             }
             tr->commit();
         }

@@ -779,7 +779,7 @@ wxFileName FRConfig::getConfigFileName() const { return wxFileName(); }
 
 ConfigCache::ConfigCache(Config&) {}
 void ConfigCache::ensureCacheValid() {}
-void ConfigCache::update() {}
+void ConfigCache::update(Subject*) {}
 void ConfigCache::loadFromConfig() {}
 
 bool Config::getValue(const wxString&, bool&) { return false; }

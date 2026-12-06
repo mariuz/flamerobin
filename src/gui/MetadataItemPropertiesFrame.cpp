@@ -72,7 +72,7 @@ private:
 
     // observer stuff
     virtual void subjectRemoved(Subject* subject);
-    virtual void update();
+    virtual void update(Subject* subject);
 public:
     MetadataItemPropertiesPanel(wxWindow* parent,
         MetadataItem* object);
@@ -282,7 +282,7 @@ void MetadataItemPropertiesPanel::setPage(const wxString& type)
 }
 
 //! recreate html page if something changes
-void MetadataItemPropertiesPanel::update()
+void MetadataItemPropertiesPanel::update(Subject*)
 {
     Database* db = dynamic_cast<Database*>(objectM);
     if (db && !db->isConnected())

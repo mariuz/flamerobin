@@ -5395,7 +5395,7 @@ void ExecuteSqlFrame::OnSplitterUnsplit(wxSplitterEvent& WXUNUSED(event))
     }
 }
 
-void ExecuteSqlFrame::update()
+void ExecuteSqlFrame::update(Subject*)
 {
     if (databaseM && !databaseM->isConnected())
     {
@@ -5733,17 +5733,26 @@ void ExecuteSqlFrame::updateFrameTitle()
         return;
     }
 
-    size_t p = text.find("@FR-TITLE@");
-    if (p != wxString::npos)
+    static const wxString Marker = wxString("@FR-TITLE@");
+    static const size_t MarkerLen = Marker.Length();
+
+    size_t p = text.find(Marker);
+    if (p != wxString::npos && text.Length() > p + MarkerLen)
     {
-        size_t q = text.find("*/", p);
-        if (q == wxString::npos)
-            q = text.find_first_of("\n\r", p);
-        if (q != wxString::npos)
-            SetTitle(text.substr(p+11, q - p - 11));
-        else
-            SetTitle(text.substr(p+11));
-        return;
+        const size_t start = p + MarkerLen;
+        const size_t endComment = text.find("*/", start);
+        const size_t endLine = text.find_first_of("\n\r", start);
+        const size_t q = (endComment < endLine) ? endComment : endLine;
+
+        wxString customTitle = (q != wxString::npos)
+            ? text.substr(start, q - start)
+            : text.substr(start);
+        customTitle.Trim(true).Trim(false);
+        if (!customTitle.empty())
+        {
+            SetTitle(customTitle);
+            return;
+        }
     }
 
     SqlTokenizer tk(text);

@@ -118,7 +118,7 @@ void ShutdownStartupBaseFrame::subjectRemoved(Subject* subject)
         Close();
 }
 
-void ShutdownStartupBaseFrame::update()
+void ShutdownStartupBaseFrame::update(Subject*)
 {
     DatabasePtr db = getDatabase();
     if (db)
