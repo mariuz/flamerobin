@@ -36,6 +36,7 @@
 #include <algorithm>
 #include <exception>
 #include <functional>
+#include <limits>
 
 #include <thread>
 #include <future>
@@ -3030,6 +3031,53 @@ wxString Database::getTimezoneName(int timezone)
     return wxString::Format("TZ %d", timezone);
 }
 
+namespace
+{
+bool isEngineVersionAtLeast(const std::string& version,
+    int reqMajor, int reqMinor, int reqPatch)
+{
+    int parts[3] = { 0, 0, 0 };
+    size_t pos = 0;
+    while (pos < version.size() && version[pos] == ' ')
+        ++pos;
+
+    for (int i = 0; i < 3; ++i)
+    {
+        if (pos >= version.size()
+            || version[pos] < '0' || version[pos] > '9')
+        {
+            if (i == 0)
+                return false;
+            break;
+        }
+
+        int val = 0;
+        while (pos < version.size()
+            && version[pos] >= '0' && version[pos] <= '9')
+        {
+            const int digit = version[pos] - '0';
+            if (val <= (std::numeric_limits<int>::max() - digit) / 10)
+                val = val * 10 + digit;
+            else
+                val = std::numeric_limits<int>::max();
+            ++pos;
+        }
+        parts[i] = val;
+
+        if (pos < version.size() && version[pos] == '.')
+            ++pos;
+        else
+            break;
+    }
+
+    if (parts[0] != reqMajor)
+        return parts[0] > reqMajor;
+    if (parts[1] != reqMinor)
+        return parts[1] > reqMinor;
+    return parts[2] >= reqPatch;
+}
+} // anonymous namespace
+
 DatabaseSecurityStatus Database::getSecurityProtocolStatus()
 {
     DatabaseSecurityStatus status;
@@ -3046,45 +3094,86 @@ DatabaseSecurityStatus Database::getSecurityProtocolStatus()
         auto dalDb = getDALDatabase();
         if (dalDb && dalDb->isConnected())
         {
-            auto tr = dalDb->createTransaction();
-            tr->start();
-            auto st = dalDb->createStatement(tr);
-
+            const bool isFB21 = getODSVersion().isFB21OrHigher();
             const bool isFB30 = getODSVersion().isFB30OrHigher();
             const bool isFB40 = getODSVersion().isFB40OrHigher();
+
+            if (!isFB21)
+            {
+                status.wireEncryption = _("N/A");
+                status.authPlugin = _("Legacy");
+                return status;
+            }
+
+            auto tr = dalDb->createTransaction();
+            tr->setAccessMode(fr::TransactionAccessMode::Read);
+            tr->start();
+            auto st = dalDb->createStatement(tr);
 
             std::string stmt = "SELECT TRIM(MON$REMOTE_PROTOCOL), TRIM(MON$REMOTE_ADDRESS), ";
             stmt += isFB40 ? "MON$WIRE_ENCRYPTED, TRIM(MON$WIRE_CRYPT_PLUGIN)" : "NULL, NULL";
             stmt += ", ";
             stmt += isFB30 ? "TRIM(MON$AUTH_METHOD)" : "NULL";
+            stmt += ", ";
+            stmt += (isFB30 && !isFB40)
+                ? "RDB$GET_CONTEXT('SYSTEM', 'ENGINE_VERSION')"
+                : "NULL";
             stmt += " FROM MON$ATTACHMENTS WHERE MON$ATTACHMENT_ID = CURRENT_CONNECTION;";
 
             st->prepare(stmt);
             st->execute();
             if (st->fetch())
             {
-                status.remoteProtocol = !st->isNull(0)
+                const bool hasRemoteProtocol = !st->isNull(0) && !st->getString(0).empty();
+                status.remoteProtocol = hasRemoteProtocol
                     ? wxString::FromUTF8(st->getString(0).c_str())
                     : _("Embedded");
-                status.remoteAddress = !st->isNull(1)
+                status.remoteAddress = (!st->isNull(1) && !st->getString(1).empty())
                     ? wxString::FromUTF8(st->getString(1).c_str())
                     : _("Local");
 
-                if (isFB30)
+                if (isFB40)
                 {
-                    bool encrypted = (!st->isNull(2) && st->getBool(2))
-                        || (!st->isNull(3) && !st->getString(3).empty());
-                    status.wireEncryption = encrypted ? _("Enabled") : _("Disabled");
+                    const bool hasPlugin = !st->isNull(3) && !st->getString(3).empty();
+                    const bool encrypted = (!st->isNull(2) && st->getBool(2)) || hasPlugin;
+                    if (encrypted)
+                        status.wireEncryption = _("Enabled");
+                    else if (hasRemoteProtocol && !st->isNull(2))
+                        status.wireEncryption = _("Disabled");
+                    else
+                        status.wireEncryption = _("N/A");
+                }
+                else if (isFB30)
+                {
+                    status.wireEncryption = _("N/A");
+                    if (hasRemoteProtocol && !st->isNull(5)
+                        && isEngineVersionAtLeast(st->getString(5), 3, 0, 4))
+                    {
+                        auto wireSt = dalDb->createStatement(tr);
+                        wireSt->prepare(
+                            "SELECT RDB$GET_CONTEXT('SYSTEM', 'WIRE_ENCRYPTED') FROM RDB$DATABASE;");
+                        wireSt->execute();
+                        if (wireSt->fetch() && !wireSt->isNull(0))
+                        {
+                            const std::string val = wireSt->getString(0);
+                            if (val == "TRUE")
+                                status.wireEncryption = _("Enabled");
+                            else if (val == "FALSE")
+                                status.wireEncryption = _("Disabled");
+                        }
+                    }
                 }
                 else
                 {
                     status.wireEncryption = _("N/A");
                 }
 
-                if (!st->isNull(4))
+                if (!st->isNull(4) && !st->getString(4).empty())
                     status.authPlugin = wxString::FromUTF8(st->getString(4).c_str());
                 else if (!isFB30)
                     status.authPlugin = _("Legacy");
+                else
+                    status.authPlugin = _("N/A");
             }
             tr->commit();
         }
