@@ -3054,9 +3054,7 @@ DatabaseSecurityStatus Database::getSecurityProtocolStatus()
             const bool isFB40 = getODSVersion().isFB40OrHigher();
 
             std::string stmt = "SELECT TRIM(MON$REMOTE_PROTOCOL), TRIM(MON$REMOTE_ADDRESS), ";
-            stmt += isFB30 ? "MON$WIRE_ENCRYPTED" : "NULL";
-            stmt += ", ";
-            stmt += isFB40 ? "TRIM(MON$WIRE_CRYPT_PLUGIN)" : "NULL";
+            stmt += isFB40 ? "MON$WIRE_ENCRYPTED, TRIM(MON$WIRE_CRYPT_PLUGIN)" : "NULL, NULL";
             stmt += ", ";
             stmt += isFB30 ? "TRIM(MON$AUTH_METHOD)" : "NULL";
             stmt += " FROM MON$ATTACHMENTS WHERE MON$ATTACHMENT_ID = CURRENT_CONNECTION;";
