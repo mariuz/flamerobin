@@ -1425,12 +1425,8 @@ add_executable(generator_test
 target_link_libraries(generator_test ${wxWidgets_LIBRARIES})
 add_test(NAME generator_test COMMAND generator_test)
 
-# Regression test for issue #799 (Automatic RDB$DB_KEY in Browse data when table lacks PK/UNIQUE).
-add_executable(browse_data_dbkey_test
-    ${SOURCEDIR}/metadata/BrowseDataDbKeyTest.cpp
-    ${SOURCEDIR}/gui/controls/DataGridRows.cpp
-    ${SOURCEDIR}/gui/controls/DataGridRowBuffer.cpp
-    ${SOURCEDIR}/gui/controls/DataGridFilterUtils.cpp
+# Common metadata + DAL sources for tests exercising real Database / metadata items.
+set(METADATA_DB_TEST_SOURCES
     ${SOURCEDIR}/metadata/CharacterSet.cpp
     ${SOURCEDIR}/metadata/Collation.cpp
     ${SOURCEDIR}/metadata/column.cpp
@@ -1500,9 +1496,26 @@ add_executable(browse_data_dbkey_test
     ${SOURCEDIR}/MasterPassword.cpp
     ${SOURCEDIR}/SecretStore.cpp
 )
+
+# Regression test for issue #799 (Automatic RDB$DB_KEY in Browse data when table lacks PK/UNIQUE).
+add_executable(browse_data_dbkey_test
+    ${SOURCEDIR}/metadata/BrowseDataDbKeyTest.cpp
+    ${SOURCEDIR}/gui/controls/DataGridRows.cpp
+    ${SOURCEDIR}/gui/controls/DataGridRowBuffer.cpp
+    ${SOURCEDIR}/gui/controls/DataGridFilterUtils.cpp
+    ${METADATA_DB_TEST_SOURCES}
+)
 target_compile_definitions(browse_data_dbkey_test PRIVATE FR_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_link_libraries(browse_data_dbkey_test fb-cpp::fb-cpp ${wxWidgets_LIBRARIES} ${FR_LIBS})
 add_test(NAME browse_data_dbkey_test COMMAND browse_data_dbkey_test)
+
+# Regression test for PR #812 (Database::getSecurityProtocolStatus() across Firebird versions).
+add_executable(database_security_status_test
+    ${SOURCEDIR}/metadata/DatabaseSecurityStatusTest.cpp
+    ${METADATA_DB_TEST_SOURCES}
+)
+target_link_libraries(database_security_status_test fb-cpp::fb-cpp ${wxWidgets_LIBRARIES} ${FR_LIBS})
+add_test(NAME database_security_status_test COMMAND database_security_status_test)
 
 
 if (APPLE)
