@@ -1,5 +1,5 @@
 /*
-  Copyright (c) 2004-2022 The FlameRobin Development Team
+  Copyright (c) 2004-2026 The FlameRobin Development Team
 
   Permission is hereby granted, free of charge, to any person obtaining
   a copy of this software and associated documentation files (the
@@ -163,7 +163,7 @@ class SysRoles;
 typedef std::shared_ptr<SysRoles> SysRolesPtr;
 
 class Root;
-typedef std::shared_ptr<Root> RootPtr;
+typedef std::unique_ptr<Root> RootPtr;
 
 class Server;
 typedef std::shared_ptr<Server> ServerPtr;

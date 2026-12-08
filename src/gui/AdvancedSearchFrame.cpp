@@ -1,5 +1,5 @@
 /*
-  Copyright (c) 2004-2022 The FlameRobin Development Team
+  Copyright (c) 2004-2026 The FlameRobin Development Team
 
   Permission is hereby granted, free of charge, to any person obtaining
   a copy of this software and associated documentation files (the
@@ -96,7 +96,7 @@ BEGIN_EVENT_TABLE(AdjustableListCtrl, wxListCtrl)
     EVT_SIZE(AdjustableListCtrl::OnSize)
 END_EVENT_TABLE()
 
-AdvancedSearchFrame::AdvancedSearchFrame(MainFrame* parent, RootPtr root)
+AdvancedSearchFrame::AdvancedSearchFrame(MainFrame* parent, const ServerPtrs& servers)
     : BaseFrame(parent, -1, _("Advanced Metadata Search"))
 {
     wxBoxSizer *mainSizer;
@@ -163,18 +163,13 @@ AdvancedSearchFrame::AdvancedSearchFrame(MainFrame* parent, RootPtr root)
     choice_database = new wxChoice(mainPanel, wxID_ANY, wxDefaultPosition,
         wxDefaultSize, 0, 0, 0);
     choice_database->Append(_("[All Connected Databases]"), (void *)0);
-    ServerPtrs servers(root->getServers());
-    for (ServerPtrs::iterator its = servers.begin(); its != servers.end();
-        ++its)
+    for (const auto& server : servers)
     {
-        DatabasePtrs databases((*its)->getDatabases());
-        for (DatabasePtrs::iterator itdb = databases.begin();
-            itdb != databases.end(); ++itdb)
+        for (const auto& database : server->getDatabases())
         {   // we store DB pointer, so we observe in case database is removed
-            Database* db = (*itdb).get();
-            choice_database->Append((*its)->getName_() + "::" +
-                db->getName_(), (void*)db);
-            db->attachObserver(this, false);
+            choice_database->Append(server->getName_() + "::" +
+                database->getName_(), (void*)database.get());
+            database->attachObserver(this, false);
         }
     }
     choice_database->SetSelection(0);

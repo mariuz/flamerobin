@@ -1868,7 +1868,7 @@ void MainFrame::OnMenuRegisterServer(wxCommandEvent& WXUNUSED(event))
 
 void MainFrame::OnMenuCreateDockerFirebird(wxCommandEvent& WXUNUSED(event))
 {
-    CreateDockerFirebirdDialog cdfd(this, rootM);
+    CreateDockerFirebirdDialog cdfd(this);
     if (cdfd.ShowModal() == wxID_OK)
     {
         if (cdfd.getAutoRegister())
@@ -2457,7 +2457,7 @@ void MainFrame::OnSearchBoxEnter(wxCommandEvent& WXUNUSED(event))
 
 void MainFrame::OnButtonSearchClick(wxCommandEvent& WXUNUSED(event))
 {
-    AdvancedSearchFrame *asf = new AdvancedSearchFrame(this, rootM);
+    AdvancedSearchFrame *asf = new AdvancedSearchFrame(this, rootM->getServers());
     asf->Show();
 }
 
