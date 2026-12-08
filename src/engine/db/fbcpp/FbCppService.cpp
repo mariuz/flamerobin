@@ -377,7 +377,8 @@ bool parseUsersQueryReply(
             topTag == isc_info_svc_timeout)
         {
             needMore = true;
-            break;
+            ++p;
+            continue;
         }
 
         if (topTag != isc_info_svc_get_users)
@@ -393,106 +394,98 @@ bool parseUsersQueryReply(
         if (p + totalLen > bufEnd)
             throw std::runtime_error("Service query returned invalid length");
 
-        std::vector<unsigned char> combined;
-        const unsigned char* subP = p;
-        const unsigned char* subEnd = p + totalLen;
-        if (!carryOver.empty())
+        if (totalLen > 0)
         {
-            combined.reserve(carryOver.size() + totalLen);
-            combined.insert(combined.end(), carryOver.begin(), carryOver.end());
-            combined.insert(combined.end(), p, p + totalLen);
-            carryOver.clear();
-            subP = combined.data();
-            subEnd = subP + combined.size();
+            // Firebird's Service::query2 (src/jrd/svc.cpp) never appends
+            // isc_info_truncated for isc_info_svc_get_users, and only appends
+            // isc_info_data_not_ready when length == 0 while the service is
+            // still running. Any non-empty cluster must therefore be followed
+            // by another query until an empty cluster (totalLen == 0) without
+            // retry tags signals service completion.
+            needMore = true;
+
+            std::vector<unsigned char> combined;
+            const unsigned char* subP = p;
+            const unsigned char* subEnd = p + totalLen;
+            if (!carryOver.empty())
+            {
+                combined.reserve(carryOver.size() + totalLen);
+                combined.insert(combined.end(), carryOver.begin(), carryOver.end());
+                combined.insert(combined.end(), p, p + totalLen);
+                carryOver.clear();
+                subP = combined.data();
+                subEnd = subP + combined.size();
+            }
+
+            while (subP < subEnd)
+            {
+                unsigned char tag = *subP;
+
+                if (tag == isc_spb_sec_userid ||
+                    tag == isc_spb_sec_groupid ||
+                    tag == isc_spb_sec_admin)
+                {
+                    if (subP + 5 > subEnd)
+                        break;
+
+                    uint32_t val = readVal32(subP + 1);
+                    if (tag == isc_spb_sec_userid)
+                        currentUser.userId = val;
+                    else if (tag == isc_spb_sec_groupid)
+                        currentUser.groupId = val;
+                    subP += 5;
+                }
+                else if (tag == isc_spb_sec_username ||
+                         tag == isc_spb_sec_password ||
+                         tag == isc_spb_sec_groupname ||
+                         tag == isc_spb_sec_firstname ||
+                         tag == isc_spb_sec_middlename ||
+                         tag == isc_spb_sec_lastname)
+                {
+                    if (subP + 3 > subEnd)
+                        break;
+
+                    unsigned short len = readVal16(subP + 1);
+                    if (subP + 3 + len > subEnd)
+                        break;
+
+                    std::string val(reinterpret_cast<const char*>(subP + 3), len);
+                    switch (tag)
+                    {
+                        case isc_spb_sec_username:
+                            if (!currentUser.username.empty())
+                            {
+                                users.push_back(currentUser);
+                                currentUser = UserData();
+                            }
+                            currentUser.username = val;
+                            break;
+                        case isc_spb_sec_password:
+                            currentUser.password = val;
+                            break;
+                        case isc_spb_sec_firstname:
+                            currentUser.firstName = val;
+                            break;
+                        case isc_spb_sec_middlename:
+                            currentUser.middleName = val;
+                            break;
+                        case isc_spb_sec_lastname:
+                            currentUser.lastName = val;
+                            break;
+                        default:
+                            break;
+                    }
+                    subP += 3 + len;
+                }
+                else
+                {
+                    throw std::runtime_error("Service query returned unexpected user attribute tag");
+                }
+            }
+
+            if (subP < subEnd)
+                carryOver.assign(subP, subEnd);
         }
-
-        while (subP < subEnd)
-        {
-            unsigned char tag = *subP;
-            if (tag == isc_info_end || tag == 0)
-            {
-                subP = subEnd;
-                break;
-            }
-            if (tag == isc_info_truncated ||
-                tag == isc_info_data_not_ready ||
-                tag == isc_info_svc_timeout)
-            {
-                needMore = true;
-                subP = subEnd;
-                break;
-            }
-
-            if (tag == isc_spb_sec_userid ||
-                tag == isc_spb_sec_groupid ||
-                tag == isc_spb_sec_admin)
-            {
-                if (subP + 5 > subEnd)
-                {
-                    needMore = true;
-                    break;
-                }
-                uint32_t val = readVal32(subP + 1);
-                if (tag == isc_spb_sec_userid)
-                    currentUser.userId = static_cast<int>(val);
-                else if (tag == isc_spb_sec_groupid)
-                    currentUser.groupId = static_cast<int>(val);
-                subP += 5;
-            }
-            else if (tag == isc_spb_sec_username ||
-                     tag == isc_spb_sec_password ||
-                     tag == isc_spb_sec_groupname ||
-                     tag == isc_spb_sec_firstname ||
-                     tag == isc_spb_sec_middlename ||
-                     tag == isc_spb_sec_lastname)
-            {
-                if (subP + 3 > subEnd)
-                {
-                    needMore = true;
-                    break;
-                }
-                unsigned short len = readVal16(subP + 1);
-                if (subP + 3 + len > subEnd)
-                {
-                    needMore = true;
-                    break;
-                }
-                std::string val(reinterpret_cast<const char*>(subP + 3), len);
-                switch (tag)
-                {
-                    case isc_spb_sec_username:
-                        if (!currentUser.username.empty())
-                        {
-                            users.push_back(currentUser);
-                            currentUser = UserData();
-                        }
-                        currentUser.username = val;
-                        break;
-                    case isc_spb_sec_password:
-                        currentUser.password = val;
-                        break;
-                    case isc_spb_sec_firstname:
-                        currentUser.firstName = val;
-                        break;
-                    case isc_spb_sec_middlename:
-                        currentUser.middleName = val;
-                        break;
-                    case isc_spb_sec_lastname:
-                        currentUser.lastName = val;
-                        break;
-                    default:
-                        break;
-                }
-                subP += 3 + len;
-            }
-            else
-            {
-                throw std::runtime_error("Service query returned unexpected user attribute tag");
-            }
-        }
-
-        if (subP < subEnd)
-            carryOver.assign(subP, subEnd);
 
         p += totalLen;
     }

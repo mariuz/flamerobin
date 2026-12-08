@@ -67,9 +67,13 @@ std::vector<unsigned char> makeUsersChunk(
 bool testParseUsersQueryReply()
 {
     bool ok = true;
-    std::cout << "Running parseUsersQueryReply unit tests (#758)...\n";
+    std::cout << "Running parseUsersQueryReply unit tests (#758, #815)...\n";
 
-    // Test 1: Single untruncated chunk with multiple users & admin/groupname tags
+    const auto emptyEofReply = makeUsersChunk({}, isc_info_end);
+
+    // Test 1: Single data chunk followed by 0-length EOF chunk
+    // (Firebird's Service::query2 sends isc_info_end after every non-empty
+    // isc_info_svc_get_users cluster, then a 0-length cluster when finished)
     {
         std::vector<unsigned char> payload;
         appendStrAttr(payload, isc_spb_sec_username, "SYSDBA");
@@ -92,14 +96,19 @@ bool testParseUsersQueryReply()
         std::vector<fr::UserData> users;
         std::vector<unsigned char> carryOver;
 
-        bool needMore = fr::parseUsersQueryReply(
+        bool needMore1 = fr::parseUsersQueryReply(
             reply.data(), reply.size(), currentUser, users, carryOver);
+        ok = fr_test::check(needMore1, "single data chunk: needMore is true until 0-length EOF chunk") && ok;
+        ok = fr_test::check(carryOver.empty(), "single data chunk: carryOver is empty") && ok;
+
+        bool needMore2 = fr::parseUsersQueryReply(
+            emptyEofReply.data(), emptyEofReply.size(), currentUser, users, carryOver);
         if (!currentUser.username.empty())
             users.push_back(currentUser);
 
-        ok = fr_test::check(!needMore, "single chunk: needMore is false") && ok;
-        ok = fr_test::check(carryOver.empty(), "single chunk: carryOver is empty") && ok;
-        ok = fr_test::check(users.size() == 2, "single chunk: parsed 2 users") && ok;
+        ok = fr_test::check(!needMore2, "0-length EOF chunk: needMore is false") && ok;
+        ok = fr_test::check(carryOver.empty(), "0-length EOF chunk: carryOver is empty") && ok;
+        ok = fr_test::check(users.size() == 2, "single chunk + EOF: parsed 2 users") && ok;
         if (users.size() == 2)
         {
             ok = fr_test::check(users[0].username == "SYSDBA", "user 0 username") && ok;
@@ -114,8 +123,9 @@ bool testParseUsersQueryReply()
         }
     }
 
-    // Test 2: Multi-chunk reply with isc_info_truncated where one user's fields
-    // are split across chunk 1 and chunk 2
+    // Test 2 (#815 regression): Multi-chunk reply WITHOUT isc_info_truncated
+    // where chunk 1 ends cleanly on an exact attribute boundary (both mid-user
+    // and between users), so carryOver is empty at the end of chunk 1.
     {
         std::vector<unsigned char> chunk1Payload;
         appendStrAttr(chunk1Payload, isc_spb_sec_username, "USER_ONE");
@@ -124,25 +134,29 @@ bool testParseUsersQueryReply()
         appendIntAttr(chunk1Payload, isc_spb_sec_userid, 1);
         appendIntAttr(chunk1Payload, isc_spb_sec_groupid, 1);
 
-        // USER_TWO starts in chunk 1 (only username and firstname fit)
+        // USER_TWO starts in chunk 1 and ends right on an attribute boundary
+        // (NO isc_info_truncated in reply1 — Firebird never emits it here!)
         appendStrAttr(chunk1Payload, isc_spb_sec_username, "USER_TWO");
         appendStrAttr(chunk1Payload, isc_spb_sec_firstname, "First2");
 
-        // USER_TWO finishes in chunk 2, followed by USER_THREE
+        // Chunk 2 finishes USER_TWO on a user boundary; Chunk 3 delivers USER_THREE
         std::vector<unsigned char> chunk2Payload;
         appendStrAttr(chunk2Payload, isc_spb_sec_middlename, "Middle2");
         appendStrAttr(chunk2Payload, isc_spb_sec_lastname, "Last2");
         appendIntAttr(chunk2Payload, isc_spb_sec_userid, 2);
         appendIntAttr(chunk2Payload, isc_spb_sec_groupid, 20);
+        appendIntAttr(chunk2Payload, isc_spb_sec_admin, 0);
 
-        appendStrAttr(chunk2Payload, isc_spb_sec_username, "USER_THREE");
-        appendStrAttr(chunk2Payload, isc_spb_sec_firstname, "First3");
-        appendStrAttr(chunk2Payload, isc_spb_sec_lastname, "Last3");
-        appendIntAttr(chunk2Payload, isc_spb_sec_userid, 3);
-        appendIntAttr(chunk2Payload, isc_spb_sec_groupid, 30);
+        std::vector<unsigned char> chunk3Payload;
+        appendStrAttr(chunk3Payload, isc_spb_sec_username, "USER_THREE");
+        appendStrAttr(chunk3Payload, isc_spb_sec_firstname, "First3");
+        appendStrAttr(chunk3Payload, isc_spb_sec_lastname, "Last3");
+        appendIntAttr(chunk3Payload, isc_spb_sec_userid, 3);
+        appendIntAttr(chunk3Payload, isc_spb_sec_groupid, 30);
 
-        auto reply1 = makeUsersChunk(chunk1Payload, isc_info_truncated);
+        auto reply1 = makeUsersChunk(chunk1Payload, isc_info_end);
         auto reply2 = makeUsersChunk(chunk2Payload, isc_info_end);
+        auto reply3 = makeUsersChunk(chunk3Payload, isc_info_end);
 
         fr::UserData currentUser;
         std::vector<fr::UserData> users;
@@ -150,17 +164,27 @@ bool testParseUsersQueryReply()
 
         bool needMore1 = fr::parseUsersQueryReply(
             reply1.data(), reply1.size(), currentUser, users, carryOver);
-        ok = fr_test::check(needMore1, "split user chunk 1: needMore is true") && ok;
-        ok = fr_test::check(users.size() == 1, "split user chunk 1: only USER_ONE committed so far") && ok;
-        ok = fr_test::check(currentUser.username == "USER_TWO", "split user chunk 1: USER_TWO in progress") && ok;
+        ok = fr_test::check(carryOver.empty(), "boundary chunk 1: carryOver is empty") && ok;
+        ok = fr_test::check(needMore1, "boundary chunk 1 (#815): needMore is true without isc_info_truncated") && ok;
+        ok = fr_test::check(users.size() == 1, "boundary chunk 1: USER_ONE committed") && ok;
+        ok = fr_test::check(currentUser.username == "USER_TWO", "boundary chunk 1: USER_TWO in progress") && ok;
 
         bool needMore2 = fr::parseUsersQueryReply(
             reply2.data(), reply2.size(), currentUser, users, carryOver);
+        ok = fr_test::check(carryOver.empty(), "boundary chunk 2: carryOver is empty at user boundary") && ok;
+        ok = fr_test::check(needMore2, "boundary chunk 2 (#815): needMore is true at exact user boundary") && ok;
+
+        bool needMore3 = fr::parseUsersQueryReply(
+            reply3.data(), reply3.size(), currentUser, users, carryOver);
+        ok = fr_test::check(needMore3, "boundary chunk 3: needMore is true before 0-length EOF") && ok;
+
+        bool needMore4 = fr::parseUsersQueryReply(
+            emptyEofReply.data(), emptyEofReply.size(), currentUser, users, carryOver);
         if (!currentUser.username.empty())
             users.push_back(currentUser);
 
-        ok = fr_test::check(!needMore2, "split user chunk 2: needMore is false") && ok;
-        ok = fr_test::check(users.size() == 3, "split user chunk 2: all 3 users present") && ok;
+        ok = fr_test::check(!needMore4, "boundary EOF chunk: needMore is false") && ok;
+        ok = fr_test::check(users.size() == 3, "boundary chunks: all 3 users present") && ok;
         if (users.size() == 3)
         {
             ok = fr_test::check(users[1].username == "USER_TWO", "USER_TWO username") && ok;
@@ -174,13 +198,76 @@ bool testParseUsersQueryReply()
         }
     }
 
-    // Test 3: Large user list (> 64 KB, 2000 users) across multiple 64 KB chunks
-    // (reproduces the ~1,800-user scenario from issue #758, including mid-item split)
+    // Test 3: Mid-attribute split across chunks combined with intermediate
+    // 0-length isc_info_data_not_ready and isc_info_svc_timeout replies
+    {
+        std::vector<unsigned char> fullPayload;
+        appendStrAttr(fullPayload, isc_spb_sec_username, "SPLIT_USER");
+        appendStrAttr(fullPayload, isc_spb_sec_lastname, "LongLastNameSplitMidString");
+        appendIntAttr(fullPayload, isc_spb_sec_userid, 42);
+        appendIntAttr(fullPayload, isc_spb_sec_groupid, 7);
+
+        // Split right in the middle of the lastname string attribute
+        const size_t splitPos = 22;
+        std::vector<unsigned char> part1(fullPayload.begin(), fullPayload.begin() + splitPos);
+        std::vector<unsigned char> part2(fullPayload.begin() + splitPos, fullPayload.end());
+
+        auto reply1 = makeUsersChunk(part1, isc_info_end);
+        auto notReadyReply = makeUsersChunk({}, isc_info_data_not_ready);
+        auto timeoutReply = makeUsersChunk({}, isc_info_svc_timeout);
+        auto reply2 = makeUsersChunk(part2, isc_info_end);
+
+        fr::UserData currentUser;
+        std::vector<fr::UserData> users;
+        std::vector<unsigned char> carryOver;
+
+        bool needMore = fr::parseUsersQueryReply(
+            reply1.data(), reply1.size(), currentUser, users, carryOver);
+        const size_t savedCarrySize = carryOver.size();
+        ok = fr_test::check(needMore, "mid-attr split part 1: needMore is true") && ok;
+        ok = fr_test::check(savedCarrySize > 0, "mid-attr split part 1: carryOver populated") && ok;
+
+        needMore = fr::parseUsersQueryReply(
+            notReadyReply.data(), notReadyReply.size(), currentUser, users, carryOver);
+        ok = fr_test::check(needMore, "0-length data_not_ready: needMore is true") && ok;
+        ok = fr_test::check(carryOver.size() == savedCarrySize, "0-length data_not_ready: carryOver preserved") && ok;
+
+        needMore = fr::parseUsersQueryReply(
+            timeoutReply.data(), timeoutReply.size(), currentUser, users, carryOver);
+        ok = fr_test::check(needMore, "0-length svc_timeout: needMore is true") && ok;
+        ok = fr_test::check(carryOver.size() == savedCarrySize, "0-length svc_timeout: carryOver preserved") && ok;
+
+        needMore = fr::parseUsersQueryReply(
+            reply2.data(), reply2.size(), currentUser, users, carryOver);
+        ok = fr_test::check(needMore, "mid-attr split part 2: needMore is true before EOF") && ok;
+        ok = fr_test::check(carryOver.empty(), "mid-attr split part 2: carryOver consumed") && ok;
+
+        needMore = fr::parseUsersQueryReply(
+            emptyEofReply.data(), emptyEofReply.size(), currentUser, users, carryOver);
+        if (!currentUser.username.empty())
+            users.push_back(currentUser);
+
+        ok = fr_test::check(!needMore, "mid-attr split EOF: needMore is false") && ok;
+        ok = fr_test::check(users.size() == 1 && users[0].lastName == "LongLastNameSplitMidString" && users[0].userId == 42,
+            "mid-attr split: reassembled SPLIT_USER fields intact") && ok;
+    }
+
+    // Test 4: Large user list (> 64 KB, 2,000 users) using real Firebird framing:
+    // NO isc_info_truncated on data chunks, tested both with Firebird's 65,530-byte
+    // payload limit (mid-attribute split) AND with chunk 1 landing on an exact
+    // user/attribute boundary <= 65,530 bytes (#815 scenario).
     {
         const size_t totalUsers = 2000;
         std::vector<unsigned char> fullStream;
+        size_t exactBoundaryUnder64K = 0;
+        size_t boundaryUserIdx = 0;
         for (size_t i = 0; i < totalUsers; ++i)
         {
+            if (fullStream.size() <= 65530)
+            {
+                exactBoundaryUnder64K = fullStream.size();
+                boundaryUserIdx = i;
+            }
             std::string idx = std::to_string(i);
             appendStrAttr(fullStream, isc_spb_sec_username, "USER_" + idx);
             appendStrAttr(fullStream, isc_spb_sec_firstname, "FirstName_" + idx);
@@ -188,45 +275,79 @@ bool testParseUsersQueryReply()
             appendStrAttr(fullStream, isc_spb_sec_lastname, "LastName_" + idx);
             appendIntAttr(fullStream, isc_spb_sec_userid, static_cast<uint32_t>(1000 + i));
             appendIntAttr(fullStream, isc_spb_sec_groupid, static_cast<uint32_t>(i % 10));
+            appendIntAttr(fullStream, isc_spb_sec_admin, 0);
         }
         ok = fr_test::check(fullStream.size() > 65535, "2000-user stream exceeds 64 KB") && ok;
+        ok = fr_test::check(exactBoundaryUnder64K > 0 && exactBoundaryUnder64K <= 65530,
+            "exact user boundary chunk size fits in 16-bit SPB length") && ok;
 
-        const size_t maxPayloadPerChunk = 65520;
+        for (size_t chunkCap : { static_cast<size_t>(65530), exactBoundaryUnder64K })
+        {
+            fr::UserData currentUser;
+            std::vector<fr::UserData> users;
+            std::vector<unsigned char> carryOver;
+
+            size_t offset = 0;
+            size_t chunks = 0;
+            while (offset < fullStream.size())
+            {
+                size_t count = std::min(chunkCap, fullStream.size() - offset);
+                std::vector<unsigned char> slice(
+                    fullStream.begin() + offset, fullStream.begin() + offset + count);
+                // Real Firebird framing: always isc_info_end on non-empty chunks
+                auto reply = makeUsersChunk(slice, isc_info_end);
+
+                bool needMore = fr::parseUsersQueryReply(
+                    reply.data(), reply.size(), currentUser, users, carryOver);
+                ok = fr_test::check(needMore, "non-empty data chunk always sets needMore") && ok;
+                offset += count;
+                ++chunks;
+            }
+
+            bool eofNeedMore = fr::parseUsersQueryReply(
+                emptyEofReply.data(), emptyEofReply.size(), currentUser, users, carryOver);
+            ok = fr_test::check(!eofNeedMore, "final 0-length EOF chunk clears needMore") && ok;
+
+            if (!currentUser.username.empty())
+                users.push_back(currentUser);
+
+            ok = fr_test::check(chunks >= 2, "stream required multiple chunks") && ok;
+            ok = fr_test::check(carryOver.empty(), "no leftover carryOver after final chunk") && ok;
+            ok = fr_test::check(users.size() == totalUsers, "all 2000 users parsed without omission") && ok;
+            if (users.size() == totalUsers)
+            {
+                ok = fr_test::check(users.front().username == "USER_0", "first user is USER_0") && ok;
+                ok = fr_test::check(users[boundaryUserIdx].username == "USER_" + std::to_string(boundaryUserIdx),
+                    "boundary user right after chunk 1 split is present") && ok;
+                ok = fr_test::check(users.back().username == "USER_1999", "last user is USER_1999") && ok;
+                ok = fr_test::check(users.back().firstName == "FirstName_1999", "last user firstName") && ok;
+                ok = fr_test::check(users.back().lastName == "LastName_1999", "last user lastName") && ok;
+                ok = fr_test::check(users.back().userId == 2999, "last user userId") && ok;
+            }
+        }
+    }
+
+    // Test 5: Premature 0-length EOF after an incomplete attribute must terminate
+    // (needMore == false) rather than infinite-looping, leaving carryOver non-empty
+    // so FbCppService::getUsers() throws an incomplete-record error.
+    {
+        // Truncated 4-byte integer attribute (only tag + 2 bytes instead of 5)
+        std::vector<unsigned char> truncatedAttr = { isc_spb_sec_userid, 0x01, 0x00 };
+        auto reply1 = makeUsersChunk(truncatedAttr, isc_info_end);
+
         fr::UserData currentUser;
         std::vector<fr::UserData> users;
         std::vector<unsigned char> carryOver;
 
-        size_t offset = 0;
-        size_t chunks = 0;
-        while (offset < fullStream.size())
-        {
-            size_t count = std::min(maxPayloadPerChunk, fullStream.size() - offset);
-            bool hasMore = (offset + count) < fullStream.size();
-            std::vector<unsigned char> slice(
-                fullStream.begin() + offset, fullStream.begin() + offset + count);
-            auto reply = makeUsersChunk(
-                slice, hasMore ? isc_info_truncated : isc_info_end);
+        bool needMore1 = fr::parseUsersQueryReply(
+            reply1.data(), reply1.size(), currentUser, users, carryOver);
+        ok = fr_test::check(needMore1, "premature EOF test chunk 1: needMore is true") && ok;
+        ok = fr_test::check(carryOver.size() == 3, "premature EOF test chunk 1: 3 bytes in carryOver") && ok;
 
-            bool needMore = fr::parseUsersQueryReply(
-                reply.data(), reply.size(), currentUser, users, carryOver);
-            ok = fr_test::check(needMore == hasMore, "chunk needMore matches hasMore") && ok;
-            offset += count;
-            ++chunks;
-        }
-        if (!currentUser.username.empty())
-            users.push_back(currentUser);
-
-        ok = fr_test::check(chunks >= 2, "stream required multiple chunks") && ok;
-        ok = fr_test::check(carryOver.empty(), "no leftover carryOver after final chunk") && ok;
-        ok = fr_test::check(users.size() == totalUsers, "all 2000 users parsed without omission") && ok;
-        if (users.size() == totalUsers)
-        {
-            ok = fr_test::check(users.front().username == "USER_0", "first user is USER_0") && ok;
-            ok = fr_test::check(users.back().username == "USER_1999", "last user is USER_1999") && ok;
-            ok = fr_test::check(users.back().firstName == "FirstName_1999", "last user firstName") && ok;
-            ok = fr_test::check(users.back().lastName == "LastName_1999", "last user lastName") && ok;
-            ok = fr_test::check(users.back().userId == 2999, "last user userId") && ok;
-        }
+        bool needMore2 = fr::parseUsersQueryReply(
+            emptyEofReply.data(), emptyEofReply.size(), currentUser, users, carryOver);
+        ok = fr_test::check(!needMore2, "premature EOF test chunk 2: 0-length EOF stops loop") && ok;
+        ok = fr_test::check(carryOver.size() == 3, "premature EOF test chunk 2: leftover carryOver retained for error check") && ok;
     }
 
     return ok;
@@ -281,6 +402,18 @@ int main()
         std::cout << "    Debug: Raw version string length: " << version.length() << "\n";
         std::cout << "    Version: " << version << "\n";
         ok = fr_test::check(!version.empty(), "getVersion result is not empty") && ok;
+
+        std::cout << "  Testing getUsers...\n";
+        std::vector<fr::UserData> serverUsers;
+        svc->getUsers(serverUsers);
+        std::cout << "    Fetched " << serverUsers.size() << " service user(s).\n";
+        bool foundSysdbaServiceUser = false;
+        for (const auto& u : serverUsers)
+        {
+            if (u.username == "SYSDBA")
+                foundSysdbaServiceUser = true;
+        }
+        ok = fr_test::check(foundSysdbaServiceUser, "getUsers returned SYSDBA") && ok;
 
         std::cout << "  Testing getConnectedUsers (via IDatabase)...\n";
         fr::IDatabasePtr db = fr::DatabaseFactory::createDatabase(fr::DatabaseBackend::FbCpp);

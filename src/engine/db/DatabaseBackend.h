@@ -174,8 +174,8 @@ struct UserData
     std::string firstName;
     std::string middleName;
     std::string lastName;
-    uint32_t userId;
-    uint32_t groupId;
+    uint32_t userId = 0;
+    uint32_t groupId = 0;
     std::string plugin;
 };
 
