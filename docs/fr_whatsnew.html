@@ -9,6 +9,25 @@
 http://www.flamerobin.org/bugs.php or https://github.com/mariuz/flamerobin/issues</font><br>
 <br><br>
 <!-- *********************** section starts here ************************ -->
+<font size=+2>Changes in FlameRobin 26.12.3</font><br>
+<br><br>
+
+<font size=+1 color="#AA0000"><B>Firebird Services, Security Protocol Status &amp; Metadata (#810, #812, #815)</B></font><br>
+<br>
+- <b>Fix Truncated User List in Manage Users (<code>isc_info_svc_get_users</code>) (#815)</b>: Kept polling <code>isc_info_svc_get_users</code> in <code>FbCppService</code> until an empty (<code>0</code>-length) cluster without retry tags signals EOF, preserving split attribute bytes across buffer boundaries when Firebird ends a buffer cleanly on an item boundary without <code>isc_info_truncated</code>.<br>
+- <b>Fix <code>Database::getSecurityProtocolStatus()</code> Across Firebird Versions &amp; Read-Only Databases (#810, #812)</b>: Fixed SQL prepare exceptions when opening the SQL editor on Firebird 3.0 servers (where <code>MON$WIRE_ENCRYPTED</code> is absent from <code>MON$ATTACHMENTS</code>), detected Firebird 3.0.4+ wire encryption via <code>RDB$GET_CONTEXT('SYSTEM', 'WIRE_ENCRYPTED')</code> alongside <code>MON$WIRE_CRYPT_PLUGIN</code> on Firebird 4.0+, reported <code>N/A</code> for embedded and pre-3.0.4 / pre-ODS 11.1 connections, executed the query inside a read-only transaction so read-only databases and replicas work without advancing write transaction IDs, and removed the non-existent database timezone property from database metadata.<br>
+<br>
+
+<font size=+1 color="#AA0000"><B>SQL Editor, Tree View &amp; UI Cleanup (#810, #813, #814)</B></font><br>
+<br>
+- <b>Fix <code>@FR-TITLE@</code> Marker Parsing in <code>ExecuteSqlFrame</code> (#810)</b>: Fixed an <code>"invalid string position"</code> exception when SQL editor text ended immediately with <code>@FR-TITLE@</code>, stopped title extraction at whichever of <code>*/</code> or newline comes first, and trimmed surrounding whitespace.<br>
+- <b>DBH Tree Font Style &amp; <code>Observer::update(Subject*)</code> Improvements (#810, #814)</b>: Fixed font style inconsistencies on collection and collapsed connected database tree nodes, preserved font description deduplication in <code>DBHTreeControl</code> via the <code>DBHTreeConfigCache</code> singleton, passed the originating <code>Subject*</code> to <code>Observer::update(Subject*)</code> for targeted observer refreshes, and switched <code>RootPtr</code> from <code>std::shared_ptr</code> to <code>std::unique_ptr</code>.<br>
+- <b>Help Menu &amp; Database Menu Cleanup (#810, #813)</b>: Replaced the <b>Chat with Copilot (AI)...</b> Help menu link with <b>AI &amp; MCP integration guide</b> (<code>docs/mcp_howto.md</code>, #813), and removed unused placeholder items from <code>MainFrame::buildMainMenu()</code>.<br>
+<br><br>
+
+<!-- ***************************** section ends here ******************* -->
+
+<!-- *********************** section starts here ************************ -->
 <font size=+2>Changes in FlameRobin 26.12.2</font><br>
 <br><br>
 
