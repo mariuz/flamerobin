@@ -63,7 +63,7 @@ public:
     void OnMenuURLProjectPage(wxCommandEvent& event);
     void OnMenuURLFeatureRequest(wxCommandEvent& event);
     void OnMenuURLBugReport(wxCommandEvent& event);
-    void OnMenuURLCopilot(wxCommandEvent& event);
+    void OnMenuURLMcpGuide(wxCommandEvent& event);
     void OnMenuCheckForUpdates(wxCommandEvent& event);
     void OnMenuConfigure(wxCommandEvent& event);
     void OnMenuIsqlTerminal(wxCommandEvent& event);
