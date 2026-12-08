@@ -1,5 +1,5 @@
 /*
-  Copyright (c) 2004-2022 The FlameRobin Development Team
+  Copyright (c) 2004-2026 The FlameRobin Development Team
 
   Permission is hereby granted, free of charge, to any person obtaining
   a copy of this software and associated documentation files (the
@@ -2017,6 +2017,19 @@ void MainFrame::OnMenuIsqlTerminal(wxCommandEvent& WXUNUSED(event))
 #endif
 
 #if defined(__WXMSW__)
+    // don't rely on the Firebird executables being on the path
+    // query the registry for the default instance directory
+    wxRegKey key(wxRegKey::HKLM, "Software\\Firebird Project\\Firebird Server\\Instances");
+    wxString path;
+    key.QueryValue("DefaultInstance", path);
+
+    // there may or may not be a bin subdirectory
+    wxFileName isqlFileName(path, "isql.exe");
+    if (!isqlFileName.FileExists())
+        isqlFileName.AppendDir("bin");
+    if (isqlFileName.FileExists())
+        isqlCmd = isqlFileName.GetFullPath();
+
     wxExecute("cmd.exe /k " + isqlCmd + args, wxEXEC_ASYNC);
 #elif defined(__WXMAC__)
     wxString cmdLine = "osascript -e \"tell application \\\"Terminal\\\" to do script \\\"" + isqlCmd + args + "\\\"\"";
