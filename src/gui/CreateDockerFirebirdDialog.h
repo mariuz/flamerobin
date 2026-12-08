@@ -32,8 +32,6 @@
 class CreateDockerFirebirdDialog : public BaseDialog
 {
 private:
-    RootPtr rootM;
-
     wxTextCtrl* textCtrlContainerNameM;
     wxTextCtrl* textCtrlHostPortM;
     wxTextCtrl* textCtrlPasswordM;
@@ -51,7 +49,7 @@ private:
 protected:
     virtual const wxString getName() const;
 public:
-    CreateDockerFirebirdDialog(wxWindow* parent, RootPtr root);
+    CreateDockerFirebirdDialog(wxWindow* parent);
     virtual ~CreateDockerFirebirdDialog();
 
     wxString getContainerName() const;

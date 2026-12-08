@@ -33,8 +33,8 @@
 #include "gui/CreateDockerFirebirdDialog.h"
 #include "gui/StyleGuide.h"
 
-CreateDockerFirebirdDialog::CreateDockerFirebirdDialog(wxWindow* parent, RootPtr root)
-    : BaseDialog(parent, wxID_ANY, _("Create Firebird in Docker")), rootM(root)
+CreateDockerFirebirdDialog::CreateDockerFirebirdDialog(wxWindow* parent)
+    : BaseDialog(parent, wxID_ANY, _("Create Firebird in Docker"))
 {
     // Create controls
     wxPanel* panel = getControlsPanel();
