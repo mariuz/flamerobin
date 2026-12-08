@@ -267,6 +267,7 @@ list(APPEND SOURCE_LIST
         ${SOURCEDIR}/gui/HtmlTemplateProcessor.cpp
         ${SOURCEDIR}/gui/InsertDialog.cpp
         ${SOURCEDIR}/gui/InsertParametersDialog.cpp
+        ${SOURCEDIR}/gui/IsqlLauncher.cpp
         ${SOURCEDIR}/gui/MainFrame.cpp
         ${SOURCEDIR}/gui/MaintenanceFrame.cpp
         ${SOURCEDIR}/gui/MetadataItemPropertiesFrame.cpp
@@ -437,6 +438,7 @@ list(APPEND HEADER_LIST
         ${SOURCEDIR}/gui/HtmlTemplateProcessor.h
         ${SOURCEDIR}/gui/InsertDialog.h
         ${SOURCEDIR}/gui/InsertParametersDialog.h
+        ${SOURCEDIR}/gui/IsqlLauncher.h
         ${SOURCEDIR}/gui/MainFrame.h
         ${SOURCEDIR}/gui/MetadataItemPropertiesFrame.h
         ${SOURCEDIR}/gui/MultilineEnterDialog.h
@@ -1516,6 +1518,14 @@ add_executable(database_security_status_test
 )
 target_link_libraries(database_security_status_test fb-cpp::fb-cpp ${wxWidgets_LIBRARIES} ${FR_LIBS})
 add_test(NAME database_security_status_test COMMAND database_security_status_test)
+
+# Regression test for PR #817 (Windows Firebird isql.exe path discovery and cmd.exe quoting).
+add_executable(isql_launcher_test
+    ${SOURCEDIR}/gui/IsqlLauncherTest.cpp
+    ${SOURCEDIR}/gui/IsqlLauncher.cpp
+)
+target_link_libraries(isql_launcher_test ${wxWidgets_LIBRARIES} ${FR_LIBS})
+add_test(NAME isql_launcher_test COMMAND isql_launcher_test)
 
 
 if (APPLE)

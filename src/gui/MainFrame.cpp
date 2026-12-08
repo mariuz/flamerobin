@@ -62,6 +62,7 @@
 #include "gui/EventWatcherFrame.h"
 #include "gui/ExecuteSql.h"
 #include "gui/ExecuteSqlFrame.h"
+#include "gui/IsqlLauncher.h"
 #include "gui/MainFrame.h"
 #include "MasterPassword.h"
 #include "gui/SchemaCompareDialog.h"
@@ -2001,6 +2002,13 @@ void MainFrame::OnMenuIsqlTerminal(wxCommandEvent& WXUNUSED(event))
     wxString password = db->getDecryptedPassword();
     wxString role = db->getRole();
 
+#if defined(__WXMSW__)
+    wxString isqlCmd = resolveWindowsIsqlExecutable(
+        db->getClientLibrary(), queryWindowsFirebirdInstanceDirs());
+    wxString cmdLine = buildWindowsIsqlTerminalCommand(
+        isqlCmd, user, password, role, connStr);
+    wxExecute(cmdLine, wxEXEC_ASYNC);
+#else
     wxString args;
     if (!user.empty())
         args << " -u " << user;
@@ -2016,22 +2024,7 @@ void MainFrame::OnMenuIsqlTerminal(wxCommandEvent& WXUNUSED(event))
     isqlCmd = "isql-fb";
 #endif
 
-#if defined(__WXMSW__)
-    // don't rely on the Firebird executables being on the path
-    // query the registry for the default instance directory
-    wxRegKey key(wxRegKey::HKLM, "Software\\Firebird Project\\Firebird Server\\Instances");
-    wxString path;
-    key.QueryValue("DefaultInstance", path);
-
-    // there may or may not be a bin subdirectory
-    wxFileName isqlFileName(path, "isql.exe");
-    if (!isqlFileName.FileExists())
-        isqlFileName.AppendDir("bin");
-    if (isqlFileName.FileExists())
-        isqlCmd = isqlFileName.GetFullPath();
-
-    wxExecute("cmd.exe /k " + isqlCmd + args, wxEXEC_ASYNC);
-#elif defined(__WXMAC__)
+#if defined(__WXMAC__)
     wxString cmdLine = "osascript -e \"tell application \\\"Terminal\\\" to do script \\\"" + isqlCmd + args + "\\\"\"";
     wxExecute(cmdLine, wxEXEC_ASYNC);
 #else
@@ -2047,6 +2040,7 @@ void MainFrame::OnMenuIsqlTerminal(wxCommandEvent& WXUNUSED(event))
 
     wxString cmdLine = terminalCmd + " -e \"" + isqlCmd + args + "\"";
     wxExecute(cmdLine, wxEXEC_ASYNC);
+#endif
 #endif
 }
 
