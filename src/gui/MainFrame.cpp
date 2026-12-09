@@ -1,5 +1,5 @@
 /*
-  Copyright (c) 2004-2022 The FlameRobin Development Team
+  Copyright (c) 2004-2026 The FlameRobin Development Team
 
   Permission is hereby granted, free of charge, to any person obtaining
   a copy of this software and associated documentation files (the
@@ -62,6 +62,7 @@
 #include "gui/EventWatcherFrame.h"
 #include "gui/ExecuteSql.h"
 #include "gui/ExecuteSqlFrame.h"
+#include "gui/IsqlLauncher.h"
 #include "gui/MainFrame.h"
 #include "MasterPassword.h"
 #include "gui/SchemaCompareDialog.h"
@@ -2001,6 +2002,13 @@ void MainFrame::OnMenuIsqlTerminal(wxCommandEvent& WXUNUSED(event))
     wxString password = db->getDecryptedPassword();
     wxString role = db->getRole();
 
+#if defined(__WXMSW__)
+    wxString isqlCmd = resolveWindowsIsqlExecutable(
+        db->getClientLibrary(), queryWindowsFirebirdInstanceDirs());
+    wxString cmdLine = buildWindowsIsqlTerminalCommand(
+        isqlCmd, user, password, role, connStr);
+    wxExecute(cmdLine, wxEXEC_ASYNC);
+#else
     wxString args;
     if (!user.empty())
         args << " -u " << user;
@@ -2016,9 +2024,7 @@ void MainFrame::OnMenuIsqlTerminal(wxCommandEvent& WXUNUSED(event))
     isqlCmd = "isql-fb";
 #endif
 
-#if defined(__WXMSW__)
-    wxExecute("cmd.exe /k " + isqlCmd + args, wxEXEC_ASYNC);
-#elif defined(__WXMAC__)
+#if defined(__WXMAC__)
     wxString cmdLine = "osascript -e \"tell application \\\"Terminal\\\" to do script \\\"" + isqlCmd + args + "\\\"\"";
     wxExecute(cmdLine, wxEXEC_ASYNC);
 #else
@@ -2034,6 +2040,7 @@ void MainFrame::OnMenuIsqlTerminal(wxCommandEvent& WXUNUSED(event))
 
     wxString cmdLine = terminalCmd + " -e \"" + isqlCmd + args + "\"";
     wxExecute(cmdLine, wxEXEC_ASYNC);
+#endif
 #endif
 }
 
