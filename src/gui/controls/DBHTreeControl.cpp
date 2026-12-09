@@ -77,6 +77,7 @@ class DBHTreeConfigCache: public ConfigCache, public Subject
 {
 private:
     bool allowDragM = false;
+    bool hideDisconnectedServersM = false;
     bool hideDisconnectedDatabasesM = false;
     bool showColumnParamCountM = false;
     bool showColumnsM = true;
@@ -105,6 +106,7 @@ public:
     static DBHTreeConfigCache& get();
 
     bool allowDnD() const { return allowDragM; }
+    bool getHideServersNoConnectedDatabases() const { return hideDisconnectedServersM; }
     bool getHideDisconnectedDatabases() const { return hideDisconnectedDatabasesM; }
     bool getShowColumnParamCount() const { return showColumnParamCountM; }
     bool getShowColumns() const { return showColumnsM; }
@@ -133,6 +135,8 @@ void DBHTreeConfigCache::loadFromConfig()
 
     changes += setValue(allowDragM,
         cfg.get("allowDragAndDrop", false));
+    changes += setValue(hideDisconnectedServersM,
+        cfg.get("HideDisconnectedServers", false));
     changes += setValue(hideDisconnectedDatabasesM,
         cfg.get("HideDisconnectedDatabases", false));
     changes += setValue(showColumnParamCountM,
@@ -802,23 +806,25 @@ void DBHTreeItemVisitor::visitServer(Server& server)
 {
     setNodeProperties(server, ART_Server);
 
-    // show number of (parameters?)connected) databases?
     DatabasePtrs databases = server.getDatabases();
-    if (!databases.empty() && DBHTreeConfigCache::get().getShowServerDatabaseCount())
+    size_t countConnected = 0;
+    for (auto& db : databases)
     {
-        size_t countConnected = 0;
-        for (auto& db : databases)
-        {
-            if (db && db->isConnected())
-                ++countConnected;
-        }
-        nodeTextM += wxString::Format(" (%zu/%zu)", countConnected, databases.size());
+        if (db && db->isConnected())
+            ++countConnected;
     }
+
+    // show number of connected/all databases?
+    if (!databases.empty() && DBHTreeConfigCache::get().getShowServerDatabaseCount())
+        nodeTextM += wxString::Format(" (%zu/%zu)", countConnected, databases.size());
 
     // make server node caption bold even if it has no registered databases
     nodeTextBoldM = true;
+    nodeVisibleM = countConnected > 0
+        || !DBHTreeConfigCache::get().getHideServersNoConnectedDatabases();
     // show Database nodes even though Server::getChildrenCount() returns 0
-    showChildrenM = !databases.empty();
+    showChildrenM = !databases.empty()
+        && (countConnected > 0 || !DBHTreeConfigCache::get().getHideDisconnectedDatabases());
     sortChildrenM = DBHTreeConfigCache::get().getSortDatabases();
     // update if settings change (sort databases?)
     nodeConfigSensitiveM = true;
@@ -1329,8 +1335,9 @@ void DBHTreeItemData::update(Subject*)
         }
     }
 
-    bool canCollapseNode = id != treeM->GetRootItem()
-        || (treeM->GetWindowStyle() & wxTR_HIDE_ROOT) == 0;
+    // don't collapse the root node programmatically, so that hiding
+    // and then showing all servers again restores the tree properly
+    bool canCollapseNode = id != treeM->GetRootItem();
 
     // remove all children at once
     if (numVisibleChildren == 0)
@@ -1369,6 +1376,13 @@ void DBHTreeItemData::update(Subject*)
 
         bool found = (itChild != children.end() && *itChild == mitem);
 
+        // we may need to hide servers without connected databases
+        if (found && DBHTreeConfigCache::get().getHideServersNoConnectedDatabases())
+        {
+            Server* s = dynamic_cast<Server*>(*itChild);
+            if (s && !s->hasConnectedDatabase())
+                found = false;
+        }
         // we may need to hide disconnected databases
         if (found && DBHTreeConfigCache::get().getHideDisconnectedDatabases())
         {
@@ -1388,7 +1402,7 @@ void DBHTreeItemData::update(Subject*)
         else
             item = treeM->GetNextChild(id, cookie);
     }
-    // force-collapse node if all children deleted
+    // force-collapse node if all children deleted, unless it's the root node
     if (itemsDeleted && 0 == treeM->GetChildrenCount(id, false)
         && canCollapseNode)
     {

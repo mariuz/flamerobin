@@ -168,9 +168,10 @@ enum {
     Menu_ClearMasterPassword,
 
         // view menu
-        Menu_ToggleStatusBar, 
-        Menu_ToggleSearchBar, 
-        Menu_ToggleDisconnected,
+        Menu_ToggleStatusBar,
+        Menu_ToggleSearchBar,
+        Menu_ToggleHideServers,
+        Menu_ToggleHideDatabases,
 
         // create new ... (stuff)
         Menu_CreateCollation,
