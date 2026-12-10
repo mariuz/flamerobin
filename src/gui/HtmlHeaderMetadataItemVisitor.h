@@ -49,7 +49,9 @@ public:
     virtual void visitGTTable(GTTable& table);
     virtual void visitUDF(UDF & function);
     virtual void visitView(View& view);
+    virtual void visitCharacterSet(CharacterSet& characterSet);
     virtual void visitCollation(Collation& collation);
+    virtual void visitPublication(Publication& publication);
     virtual void visitUser(User& user);
     virtual void visitUsers(Users& users);
 protected:

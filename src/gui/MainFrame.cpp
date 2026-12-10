@@ -773,14 +773,11 @@ void MainFrame::OnTreeItemActivate(wxTreeEvent& event)
             case ntDMLTrigger:
             case ntException:
             case ntPublication:
-            case ntReplication:
             case ntRole:
             case ntSysRole:
             case ntUser:
             case ntUsers:
             case ntIndex:
-            case ntSysIndices:
-            case ntUsrIndices:
                 {
                     wxCommandEvent evt(wxEVT_COMMAND_MENU_SELECTED,
                         Cmds::Menu_ObjectProperties);

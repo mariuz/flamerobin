@@ -33,6 +33,7 @@
 #include "core/ProcessableObject.h"
 #include "core/StringUtils.h"
 #include "core/TemplateProcessor.h"
+#include "metadata/CharacterSet.h"
 #include "metadata/CreateDDLVisitor.h"
 #include "metadata/column.h"
 #include "metadata/database.h"
@@ -1237,6 +1238,30 @@ void MetadataTemplateCmdHandler::handleTemplateCmd(TemplateProcessor *tp,
         if (cmdParams[0] == "source")
             processedText += tp->escapeChars(p->getSource(), false);
 
+    }
+
+    // {%charsetinfo:<property>%}
+    // If the current object is a character set, expands to the character
+    // set's requested property.
+    else if ((cmdName == "charsetinfo") && (cmdParams.Count() >= 1))
+    {
+        CharacterSet* cs = dynamic_cast<CharacterSet*>(object);
+        if (!cs)
+            return;
+        if (cmdParams[0] == "bytes_per_char")
+            processedText << cs->getBytesPerChar();
+        else if (cmdParams[0] == "default_collation")
+            processedText += tp->escapeChars(cs->getCollationDefault());
+        else if (cmdParams[0] == "collations")
+        {
+            wxArrayString collations = cs->getCollations();
+            for (size_t i = 0; i < collations.size(); ++i)
+            {
+                if (i > 0)
+                    processedText += ", ";
+                processedText += tp->escapeChars(collations[i]);
+            }
+        }
     }
 
 }
