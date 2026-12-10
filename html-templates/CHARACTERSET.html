@@ -1,0 +1,29 @@
+<html>
+<head>
+  <title>Character set</title>
+</head>
+<body>
+{%header:Summary%}
+<br>
+<br>
+<font size=+2>{%object_name%}</font>
+<br>{%object_description%} [<a
+ href="fr://edit_description?parent_window={%parent_window%}&amp;object_handle={%object_handle%}&amp;object_type=CHARACTERSET&amp;object_name={%object_name%}">edit</a>]
+<br><br>
+<table cellspacing=1 cellpadding=3 border=0 width="98%" bgcolor="black">
+<tr><td bgcolor="navy" colspan=2><font color=white><b>Character set info</b></font></td></tr>
+<tr>
+  <td bgcolor="#CCCCFF" nowrap><b>Bytes per character</b></td>
+  <td bgcolor="#DDDDFF" width="100%">{%charsetinfo:bytes_per_char%}</td>
+</tr>
+<tr>
+  <td bgcolor="#CCCCFF" nowrap><b>Default collation</b></td>
+  <td bgcolor="#DDDDFF">{%charsetinfo:default_collation%}</td>
+</tr>
+<tr>
+  <td bgcolor="#CCCCFF" nowrap valign="top"><b>Collations</b></td>
+  <td bgcolor="#DDDDFF">{%charsetinfo:collations%}</td>
+</tr>
+</table>
+</body>
+</html>

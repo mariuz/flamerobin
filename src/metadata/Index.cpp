@@ -313,7 +313,7 @@ void SysIndices::loadChildren()
 }
 
 SysIndices::SysIndices(DatabasePtr database)
-    : MetadataCollection<Index>(ntSysIndices, database, _("System Indices"))
+    : MetadataCollection<Index>(ntSysIndices, database, _("System Indexes"))
 {
 }
 

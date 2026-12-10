@@ -189,6 +189,20 @@ void HtmlHeaderMetadataItemVisitor::visitView(View& /*view*/)
     addDDL();
 }
 
+void HtmlHeaderMetadataItemVisitor::visitCharacterSet(CharacterSet& /*characterSet*/)
+{
+    emptyTitles();
+    addSummary();
+    addDDL();
+}
+
+void HtmlHeaderMetadataItemVisitor::visitPublication(Publication& /*publication*/)
+{
+    emptyTitles();
+    addSummary();
+    addDDL();
+}
+
 void HtmlHeaderMetadataItemVisitor::visitCollation(Collation& /*collation*/)
 {
     emptyTitles();
