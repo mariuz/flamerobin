@@ -858,6 +858,10 @@ if (ENABLE_VCPKG AND WIN32)
     endif()
 endif()
 
+# Unit tests.  Packaging builds (.deb, Snap, Flatpak, CodeQL) turn them off
+# with -DBUILD_TESTING=OFF: they compile ~700 extra objects.
+option(BUILD_TESTING "Build the unit tests" ON)
+if (BUILD_TESTING)
 enable_testing()
 add_executable(index_ddl_test
     ${SOURCEDIR}/metadata/IndexDDLTest.cpp
@@ -1526,6 +1530,8 @@ add_executable(isql_launcher_test
 )
 target_link_libraries(isql_launcher_test ${wxWidgets_LIBRARIES} ${FR_LIBS})
 add_test(NAME isql_launcher_test COMMAND isql_launcher_test)
+
+endif (BUILD_TESTING)
 
 
 if (APPLE)

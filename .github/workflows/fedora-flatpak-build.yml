@@ -2,10 +2,15 @@ name: Build FlameRobin Flatpak (Fedora)
 
 on:
   push:
-    branches: [ "**" ]
+    branches: [ master, dev ]
     tags: [ "v*" ]
   pull_request:
     branches: [ "**" ]
+
+# A newer push to the same pull request cancels the older, still running build.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   flatpak:
@@ -46,7 +51,8 @@ jobs:
         with:
           bundle: flamerobin-${{ env.FLAMEROBIN_VERSION }}.flatpak
           manifest-path: flatpak/org.flamerobin.FlameRobin.yml
-          cache-key: flatpak-builder-${{ github.sha }}
+          # Keyed on the manifest, not the commit, so wxWidgets and fb-cpp are reused.
+          cache-key: flatpak-builder-${{ hashFiles('flatpak/org.flamerobin.FlameRobin.yml') }}
           upload-artifact: false
 
       - name: Upload Flatpak bundle

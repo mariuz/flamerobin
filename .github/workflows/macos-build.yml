@@ -8,10 +8,15 @@ env:
 on:
   workflow_dispatch:
   push:
-    branches: [ "**" ]
+    branches: [ master, dev ]
     tags: [ "v*" ]
   pull_request:
     branches: [ "**" ]
+
+# A newer push to the same pull request cancels the older, still running build.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -71,7 +76,8 @@ jobs:
       run: |
         mkdir -p vcpkg_archives
         cmake -S . -B Build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/Applications \
-              -DCMAKE_TOOLCHAIN_FILE=vcpkg/scripts/buildsystems/vcpkg.cmake -DENABLE_VCPKG=ON
+              -DCMAKE_TOOLCHAIN_FILE=vcpkg/scripts/buildsystems/vcpkg.cmake -DENABLE_VCPKG=ON \
+              -DBUILD_TESTING=OFF
 
     # FlameRobin Compilation
     - name: Build FlameRobin

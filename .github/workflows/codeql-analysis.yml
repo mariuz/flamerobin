@@ -105,7 +105,7 @@ jobs:
       env:
         VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/vcpkg_archives
       run: |
-        cmake -G Ninja -S . -B Build -DCMAKE_TOOLCHAIN_FILE=vcpkg/scripts/buildsystems/vcpkg.cmake -DENABLE_VCPKG=ON -DVCPKG_INSTALLED_DIR="${{ github.workspace }}/vcpkg_installed" -DFB_CPP_BUILD_TESTS=OFF
+        cmake -G Ninja -S . -B Build -DCMAKE_TOOLCHAIN_FILE=vcpkg/scripts/buildsystems/vcpkg.cmake -DENABLE_VCPKG=ON -DVCPKG_INSTALLED_DIR="${{ github.workspace }}/vcpkg_installed" -DFB_CPP_BUILD_TESTS=OFF -DBUILD_TESTING=OFF
 
     # Initialize CodeQL after vcpkg bootstrap/install and CMake configuration so CodeQL
     # only traces FlameRobin's own build instead of third-party vcpkg/buildtrees sources.

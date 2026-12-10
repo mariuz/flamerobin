@@ -6,10 +6,15 @@ env:
 
 on:
   push:
-    branches: [ "**" ]
+    branches: [ master, dev ]
     tags: [ "v*" ]
   pull_request:
     branches: [ "**" ]
+
+# A newer push to the same pull request cancels the older, still running build.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -33,8 +38,11 @@ jobs:
       uses: actions/cache@v6
       with:
         path: vcpkg_archives
-        key: ${{ runner.os }}-vcpkg-bin-${{ hashFiles('vcpkg.json') }}
+        # Separate from the workflows that install vcpkg without firebird-engine:
+        # with a shared key the cache never holds the engine build (13 min).
+        key: ${{ runner.os }}-vcpkg-bin-engine-${{ hashFiles('vcpkg.json') }}
         restore-keys: |
+            ${{ runner.os }}-vcpkg-bin-engine-
             ${{ runner.os }}-vcpkg-bin-
 
     - name: Bootstrap vcpkg
@@ -70,7 +78,7 @@ jobs:
       run: |
         export PATH="/usr/local/bin:/opt/firebird/bin:${PATH:-}"
         export LD_LIBRARY_PATH="/usr/local/lib:/usr/lib/x86_64-linux-gnu:/opt/firebird/lib:${LD_LIBRARY_PATH:-}"
-        cmake --build Build --config Release -j$(nproc)
+        cmake --build Build --config Release --target flamerobin -j$(nproc)
 
     # Check where the generated binary is (flamerobin)
     - name: Locate the compiled executable file for flamerobin
@@ -147,11 +155,14 @@ jobs:
         mkdir -p templates/trees/deb/flamerobin/opt/flamerobin/bin 2> /dev/null
         cp -r Build/flamerobin templates/trees/deb/flamerobin/opt/flamerobin/bin/
     
-    # Copy some necessary files except "flamerobin" to -> /opt/flamerobin/share/flamerobin
-    - name: Copy necessary files to package directory "/opt/flamerobin/share/flamerobin/"
+    # Stage the installed files (templates, docs, images, desktop entry) the
+    # same way release.yml does, instead of copying the whole build directory
+    # (object files, CMake files, vcpkg_installed) into the package.
+    - name: Copy installed files to package directory "/opt/flamerobin/"
       run: |
-        mkdir -p templates/trees/deb/flamerobin/opt/flamerobin/share/flamerobin 2> /dev/null
-        rsync -av --exclude=flamerobin Build/ templates/trees/deb/flamerobin/opt/flamerobin/share/flamerobin/
+        mkdir -p staging
+        DESTDIR=$(pwd)/staging cmake --install Build
+        cp -rv staging/opt/flamerobin/* templates/trees/deb/flamerobin/opt/flamerobin/
 
     # Generate the .deb file
     - name: Build .deb package
