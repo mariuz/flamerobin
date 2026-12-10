@@ -1283,6 +1283,9 @@ void DBHTreeItemData::update(Subject*)
                     childId = findSubNode(*itChild);
                 }
 
+                // keep expansion state when the wxTreeItemId changes
+                bool expandNewChild = childId.IsOk() && treeM->IsExpanded(childId);
+
                 // order of child nodes may have changed
                 // since nodes can't be moved they have to be recreated
                 if (childId.IsOk())
@@ -1319,6 +1322,14 @@ void DBHTreeItemData::update(Subject*)
                     // parameter nodes if the "ShowColumnsInTree" setting changes
                     if (tivChild.isConfigSensitive())
                         DBHTreeConfigCache::get().attachObserver(newItem, false);
+
+                    if (expandNewChild)
+                    {
+                        if (!treeM->IsExpanded(id))
+                            treeM->Expand(id);
+                        if (!treeM->IsExpanded(childId))
+                            treeM->Expand(childId);
+                    }
                 }
                 else
                 {
