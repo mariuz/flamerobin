@@ -245,7 +245,11 @@ void MainFrame::buildMainMenu()
     wxMenu* viewMenu = new wxMenu();
     viewMenu->AppendCheckItem(Cmds::Menu_ToggleStatusBar, _("&Status bar"));
     viewMenu->AppendCheckItem(Cmds::Menu_ToggleSearchBar, _("S&earch bar"));
-    viewMenu->AppendCheckItem(Cmds::Menu_ToggleDisconnected, _("&Disconnected databases"));
+    viewMenu->AppendSeparator();
+    viewMenu->AppendCheckItem(Cmds::Menu_ToggleHideServers,
+        _("Hide servers &without connected databases"));
+    viewMenu->AppendCheckItem(Cmds::Menu_ToggleHideDatabases,
+        _("&Hide disconnected databases"));
     viewMenu->AppendSeparator();
     viewMenu->Append(Cmds::Menu_ClearMasterPassword, _("Clear cached &master password"));
     viewMenu->AppendSeparator();
@@ -306,8 +310,8 @@ void MainFrame::buildMainMenu()
     SetMenuBar(menuBarM);
 
     // update checkboxes
+    config().setValue("HideDisconnectedServers", false);
     config().setValue("HideDisconnectedDatabases", false);
-    viewMenu->Check(Cmds::Menu_ToggleDisconnected, true);
     if (config().get("showStatusBar", true))
     {
         CreateStatusBar();
@@ -540,7 +544,8 @@ EVT_UPDATE_UI(Cmds::Menu_StartupDatabase, MainFrame::OnMenuUpdateIfDatabaseNotCo
 
     EVT_MENU(Cmds::Menu_ToggleStatusBar, MainFrame::OnMenuToggleStatusBar)
     EVT_MENU(Cmds::Menu_ToggleSearchBar, MainFrame::OnMenuToggleSearchBar)
-    EVT_MENU(Cmds::Menu_ToggleDisconnected, MainFrame::OnMenuToggleDisconnected)
+    EVT_MENU(Cmds::Menu_ToggleHideServers, MainFrame::OnMenuToggleHideServers)
+    EVT_MENU(Cmds::Menu_ToggleHideDatabases, MainFrame::OnMenuToggleHideDatabases)
 
     EVT_TEXT_ENTER(MainFrame::ID_search_box, MainFrame::OnSearchBoxEnter)
     EVT_TEXT(MainFrame::ID_search_box, MainFrame::OnSearchTextChange)
@@ -2402,9 +2407,16 @@ void MainFrame::OnMenuAddColumn(wxCommandEvent& WXUNUSED(event))
     getURIProcessor().handleURI(uri);
 }
 
-void MainFrame::OnMenuToggleDisconnected(wxCommandEvent& event)
+void MainFrame::OnMenuToggleHideServers(wxCommandEvent& event)
 {
-    config().setValue("HideDisconnectedDatabases", !event.IsChecked());
+    config().setValue("HideDisconnectedServers", event.IsChecked());
+    // no need to call notifyAllServers() - DBH tree nodes observe the global
+    // config objects themselves
+}
+
+void MainFrame::OnMenuToggleHideDatabases(wxCommandEvent& event)
+{
+    config().setValue("HideDisconnectedDatabases", event.IsChecked());
     // no need to call notifyAllServers() - DBH tree nodes observe the global
     // config objects themselves
 }

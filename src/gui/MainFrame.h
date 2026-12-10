@@ -94,7 +94,8 @@ public:
     void OnMenuSetGeneratorValue(wxCommandEvent& event);
     void OnMenuToggleStatusBar(wxCommandEvent& event);
     void OnMenuToggleSearchBar(wxCommandEvent& event);
-    void OnMenuToggleDisconnected(wxCommandEvent& event);
+    void OnMenuToggleHideServers(wxCommandEvent& event);
+    void OnMenuToggleHideDatabases(wxCommandEvent& event);
     void OnMenuCreateObject(wxCommandEvent& event);
     void OnMenuCreateCSVExternalTable(wxCommandEvent& event);
     void OnMenuAddColumn(wxCommandEvent& event);
