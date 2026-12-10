@@ -112,6 +112,7 @@ modules:
       - -DCMAKE_BUILD_TYPE=Release
       - -DENABLE_VCPKG=OFF
       - -DFB_CPP_BUILD_TESTS=OFF
+      - -DBUILD_TESTING=OFF
       - -Dfirebird_DIR=/app/lib/cmake/firebird
       - -Dfb-cpp_DIR=/app/lib/cmake/fb-cpp
       - -DCMAKE_PREFIX_PATH=/app

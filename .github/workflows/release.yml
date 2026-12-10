@@ -8,7 +8,13 @@ on:
     tags:
       - 'v*'
   release:
-    types: [published, edited]
+    types: [published]
+
+# Pushing a tag and publishing its release both start this workflow; the later
+# run cancels the earlier one so the artifacts are built and uploaded once.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: write
@@ -33,8 +39,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: vcpkg_archives
-          key: ${{ runner.os }}-vcpkg-bin-${{ hashFiles('vcpkg.json') }}
+          key: ${{ runner.os }}-vcpkg-bin-engine-${{ hashFiles('vcpkg.json') }}
           restore-keys: |
+              ${{ runner.os }}-vcpkg-bin-engine-
               ${{ runner.os }}-vcpkg-bin-
 
       - name: Bootstrap vcpkg
@@ -224,7 +231,8 @@ jobs:
         with:
           bundle: flamerobin-${{ env.FLAMEROBIN_VERSION }}.flatpak
           manifest-path: flatpak/org.flamerobin.FlameRobin.yml
-          cache-key: flatpak-builder-${{ github.sha }}
+          # Keyed on the manifest, not the commit, so wxWidgets and fb-cpp are reused.
+          cache-key: flatpak-builder-${{ hashFiles('flatpak/org.flamerobin.FlameRobin.yml') }}
           upload-artifact: false
 
       - name: Upload Flatpak Artifact to Release

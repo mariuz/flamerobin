@@ -33,6 +33,7 @@ parts:
       - -DCMAKE_BUILD_TYPE=Release
       - -DENABLE_VCPKG=ON
       - -DFB_CPP_BUILD_TESTS=OFF
+      - -DBUILD_TESTING=OFF
     override-pull: |
       craftctl default
       # Bootstrap vcpkg
