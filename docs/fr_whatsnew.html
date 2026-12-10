@@ -9,6 +9,25 @@
 http://www.flamerobin.org/bugs.php or https://github.com/mariuz/flamerobin/issues</font><br>
 <br><br>
 <!-- *********************** section starts here ************************ -->
+<font size=+2>Changes in FlameRobin 26.12.4</font><br>
+<br><br>
+
+<font size=+1 color="#AA0000"><B>Property Pages (#819, #820)</B></font><br>
+<br>
+- <b>Fix Missing Templates for HTML Property Pages (#819)</b>: Double-clicking the <b>Replication</b>, <b>Indexes</b> and <b>System Indexes</b> folder nodes no longer tries to open a non-existent property page (with a "missing file" error and an abandoned loading page); they now expand/collapse like other folders. The "System Indices" node was renamed to "System Indexes" for consistent wording.<br>
+- <b>Fix Publication Property Page (#819)</b>: Rewrote <code>PUBLICATION.html</code>, which used unsupported template syntax (<code>{%if%}/{%else%}/{%endif%}</code>, <code>{%ifnot%}</code>), and added Summary/DDL tabs for publications.<br>
+- <b>New Character Set Property Page (#819)</b>: Added <code>CHARACTERSET.html</code> and a <code>{%charsetinfo:...%}</code> template command (bytes per character, default collation, collations); the context menu already offered <b>Properties</b> for character sets but the page was missing.<br>
+<br>
+
+<font size=+1 color="#AA0000"><B>Tree View &amp; Windows isql Launcher (#817, #818)</B></font><br>
+<br>
+- <b>Hide Servers Without Connected Databases (#818)</b>: New <b>Hide servers without connected databases</b> command to complement the renamed <b>Hide disconnected databases</b>; fixed the expander staying on server nodes whose children are all hidden, restored the root node's expanded state when servers are shown again, and fixed node selection when hiding server nodes.<br>
+- <b>Use Full Path of <code>isql.exe</code> on Windows (#817)</b>: When the Firebird tools directory is not on the system path, FlameRobin now finds <code>isql.exe</code> via the database's client library directory, the registry <code>DefaultInstance</code> (default, 64-bit and 32-bit WOW64 views) and <code>%FIREBIRD%</code>, quotes the resolved path for <code>cmd.exe</code> so installs under <code>C:\Program Files</code> and credentials containing spaces or metacharacters work, and no longer shows modal registry error dialogs when Firebird is not registered.<br>
+<br><br>
+
+<!-- ***************************** section ends here ******************* -->
+
+<!-- *********************** section starts here ************************ -->
 <font size=+2>Changes in FlameRobin 26.12.3</font><br>
 <br><br>
 
