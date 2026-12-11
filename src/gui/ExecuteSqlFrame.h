@@ -360,7 +360,10 @@ protected:
     wxPanel* panel_env_banner;
     wxStaticText* label_env_banner;
     void updateEnvironmentBanner();
-    void updateSecurityStatusField();
+    void setStatusBarWidths();
+    void updateConnectionStatus();
+    void updateSecurityStatus();
+    wxString wireCryptStatusM;
 
     wxChoice* choice_connection_switcher;
     std::vector<DatabasePtr> availableDatabasesM;
