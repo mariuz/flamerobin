@@ -994,13 +994,13 @@ void MetadataTemplateCmdHandler::handleTemplateCmd(TemplateProcessor *tp,
         else if (cmdParams[0] == "crypt_state")
             processedText += wxString() << db->getInfo().getCryptState();
         else if (cmdParams[0] == "wire_encryption")
-            processedText += db->getCachedSecurityProtocolStatus().wireEncryption;
+            processedText += db->getCachedSecurityProtocolStatus(false).wireEncryption;
         else if (cmdParams[0] == "auth_plugin")
             processedText += db->getCachedSecurityProtocolStatus().authPlugin;
         else if (cmdParams[0] == "remote_protocol")
-            processedText += db->getCachedSecurityProtocolStatus().remoteProtocol;
+            processedText += db->getCachedSecurityProtocolStatus(false).remoteProtocol;
         else if (cmdParams[0] == "remote_address")
-            processedText += db->getCachedSecurityProtocolStatus().remoteAddress;
+            processedText += db->getCachedSecurityProtocolStatus(false).remoteAddress;
         else if (cmdParams[0] == "page_size")
             processedText += wxString() << db->getInfo().getPageSize();
         else if (cmdParams[0] == "pages")

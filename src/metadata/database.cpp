@@ -1361,6 +1361,7 @@ void Database::connect(const wxString& password, ProgressIndicator* indicator)
         {
             connectedM = true;
             securityStatusCachedM = false;
+            securityStatusHasAuthMethodM = false;
             if (authenticationModeM.getUseEncryptedPassword()
                 && !connectionCredentialsM && !credentialsM.getPassword().IsEmpty())
             {
@@ -1847,6 +1848,7 @@ void Database::setDisconnected()
     resetCredentials();     // "forget" temporary username/password
     connectedM = false;
     securityStatusCachedM = false;
+    securityStatusHasAuthMethodM = false;
     resetPendingLoadData();
 
     // remove entire DBH beneath
@@ -3080,19 +3082,23 @@ bool isEngineVersionAtLeast(const std::string& version,
 }
 } // anonymous namespace
 
-DatabaseSecurityStatus Database::getCachedSecurityProtocolStatus()
+DatabaseSecurityStatus Database::getCachedSecurityProtocolStatus(
+    bool includeAuthMethod)
 {
     if (!isConnected())
-        return getSecurityProtocolStatus();
-    if (!securityStatusCachedM)
+        return getSecurityProtocolStatus(includeAuthMethod);
+    if (!securityStatusCachedM
+        || (includeAuthMethod && !securityStatusHasAuthMethodM))
     {
-        securityStatusCacheM = getSecurityProtocolStatus();
+        securityStatusCacheM = getSecurityProtocolStatus(includeAuthMethod);
         securityStatusCachedM = true;
+        securityStatusHasAuthMethodM = includeAuthMethod;
     }
     return securityStatusCacheM;
 }
 
-DatabaseSecurityStatus Database::getSecurityProtocolStatus()
+DatabaseSecurityStatus Database::getSecurityProtocolStatus(
+    bool includeAuthMethod)
 {
     DatabaseSecurityStatus status;
     status.wireEncryption = _("Disabled / Standard");
@@ -3122,18 +3128,22 @@ DatabaseSecurityStatus Database::getSecurityProtocolStatus()
             auto tr = dalDb->createTransaction();
             tr->setAccessMode(fr::TransactionAccessMode::Read);
             tr->start();
-            auto st = dalDb->createStatement(tr);
 
-            std::string stmt = "SELECT TRIM(MON$REMOTE_PROTOCOL), TRIM(MON$REMOTE_ADDRESS), ";
-            stmt += isFB40 ? "MON$WIRE_ENCRYPTED, TRIM(MON$WIRE_CRYPT_PLUGIN)" : "NULL, NULL";
-            stmt += ", ";
-            stmt += isFB30 ? "TRIM(MON$AUTH_METHOD)" : "NULL";
-            stmt += ", ";
-            stmt += (isFB30 && !isFB40)
-                ? "RDB$GET_CONTEXT('SYSTEM', 'ENGINE_VERSION')"
+            // Read the connection details from the SYSTEM context of the
+            // current attachment. Unlike MON$ATTACHMENTS this does not make
+            // the server build a monitoring snapshot of all attachments,
+            // which can take a very long time on a busy server (issue #822).
+            // WIRE_ENCRYPTED exists since Firebird 3.0.4, so it is read in
+            // the same statement only for Firebird 4.0 and later.
+            std::string stmt =
+                "SELECT RDB$GET_CONTEXT('SYSTEM', 'NETWORK_PROTOCOL'), "
+                "RDB$GET_CONTEXT('SYSTEM', 'CLIENT_ADDRESS'), "
+                "RDB$GET_CONTEXT('SYSTEM', 'ENGINE_VERSION'), ";
+            stmt += isFB40 ? "RDB$GET_CONTEXT('SYSTEM', 'WIRE_ENCRYPTED')"
                 : "NULL";
-            stmt += " FROM MON$ATTACHMENTS WHERE MON$ATTACHMENT_ID = CURRENT_CONNECTION;";
+            stmt += " FROM RDB$DATABASE;";
 
+            auto st = dalDb->createStatement(tr);
             st->prepare(stmt);
             st->execute();
             if (st->fetch())
@@ -3146,48 +3156,51 @@ DatabaseSecurityStatus Database::getSecurityProtocolStatus()
                     ? wxString::FromUTF8(st->getString(1).c_str())
                     : _("Local");
 
-                if (isFB40)
+                std::string wireEncrypted;
+                bool wireEncryptedKnown = false;
+                if (hasRemoteProtocol && isFB40)
                 {
-                    const bool hasPlugin = !st->isNull(3) && !st->getString(3).empty();
-                    const bool encrypted = (!st->isNull(2) && st->getBool(2)) || hasPlugin;
-                    if (encrypted)
-                        status.wireEncryption = _("Enabled");
-                    else if (hasRemoteProtocol && !st->isNull(2))
-                        status.wireEncryption = _("Disabled");
-                    else
-                        status.wireEncryption = _("N/A");
+                    wireEncryptedKnown = !st->isNull(3);
+                    if (wireEncryptedKnown)
+                        wireEncrypted = st->getString(3);
                 }
-                else if (isFB30)
+                else if (hasRemoteProtocol && isFB30 && !st->isNull(2)
+                    && isEngineVersionAtLeast(st->getString(2), 3, 0, 4))
                 {
-                    status.wireEncryption = _("N/A");
-                    if (hasRemoteProtocol && !st->isNull(5)
-                        && isEngineVersionAtLeast(st->getString(5), 3, 0, 4))
-                    {
-                        auto wireSt = dalDb->createStatement(tr);
-                        wireSt->prepare(
-                            "SELECT RDB$GET_CONTEXT('SYSTEM', 'WIRE_ENCRYPTED') FROM RDB$DATABASE;");
-                        wireSt->execute();
-                        if (wireSt->fetch() && !wireSt->isNull(0))
-                        {
-                            const std::string val = wireSt->getString(0);
-                            if (val == "TRUE")
-                                status.wireEncryption = _("Enabled");
-                            else if (val == "FALSE")
-                                status.wireEncryption = _("Disabled");
-                        }
-                    }
-                }
-                else
-                {
-                    status.wireEncryption = _("N/A");
+                    auto wireSt = dalDb->createStatement(tr);
+                    wireSt->prepare(
+                        "SELECT RDB$GET_CONTEXT('SYSTEM', 'WIRE_ENCRYPTED') FROM RDB$DATABASE;");
+                    wireSt->execute();
+                    wireEncryptedKnown = wireSt->fetch() && !wireSt->isNull(0);
+                    if (wireEncryptedKnown)
+                        wireEncrypted = wireSt->getString(0);
                 }
 
-                if (!st->isNull(4) && !st->getString(4).empty())
-                    status.authPlugin = wxString::FromUTF8(st->getString(4).c_str());
-                else if (!isFB30)
-                    status.authPlugin = _("Legacy");
-                else
-                    status.authPlugin = _("N/A");
+                status.wireEncryption = _("N/A");
+                if (wireEncryptedKnown && wireEncrypted == "TRUE")
+                    status.wireEncryption = _("Enabled");
+                else if (wireEncryptedKnown && wireEncrypted == "FALSE")
+                    status.wireEncryption = _("Disabled");
+            }
+
+            if (!isFB30)
+                status.authPlugin = _("Legacy");
+            else if (!includeAuthMethod)
+                status.authPlugin = wxEmptyString;
+            else
+            {
+                // The authentication method is only available from the
+                // monitoring tables, so only query them when asked to.
+                status.authPlugin = _("N/A");
+                auto authSt = dalDb->createStatement(tr);
+                authSt->prepare("SELECT TRIM(MON$AUTH_METHOD) FROM MON$ATTACHMENTS"
+                    " WHERE MON$ATTACHMENT_ID = CURRENT_CONNECTION;");
+                authSt->execute();
+                if (authSt->fetch() && !authSt->isNull(0)
+                    && !authSt->getString(0).empty())
+                {
+                    status.authPlugin = wxString::FromUTF8(authSt->getString(0).c_str());
+                }
             }
             tr->commit();
         }

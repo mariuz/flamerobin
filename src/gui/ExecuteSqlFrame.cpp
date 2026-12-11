@@ -758,6 +758,23 @@ ExecuteSqlFrame::ExecuteSqlFrame(wxWindow* WXUNUSED(parent), int id,
     setupStyles();
     updateEnvironmentBanner();
     populateConnectionSwitcher();
+
+    // Ask the server for the connection's wire encryption only after the
+    // frame has been shown, so a slow server cannot delay opening the
+    // SQL editor (issue #822).
+    CallAfter(&ExecuteSqlFrame::updateSecurityStatusField);
+}
+
+void ExecuteSqlFrame::updateSecurityStatusField()
+{
+    if (!statusbar_1 || !databaseM)
+        return;
+    // the authentication method needs a (potentially slow) MON$ATTACHMENTS
+    // query, so it is not shown here
+    DatabaseSecurityStatus sec =
+        databaseM->getCachedSecurityProtocolStatus(false);
+    statusbar_1->SetStatusText(
+        wxString::Format("WireCrypt: %s", sec.wireEncryption.c_str()), 2);
 }
 
 Database* ExecuteSqlFrame::getDatabase() const
@@ -1035,8 +1052,8 @@ void ExecuteSqlFrame::set_properties()
     statusbar_1->SetStatusWidths(4, statusbar_widths);
 
     statusbar_1->SetStatusText(databaseM->getConnectionInfoString(), 0);
-    DatabaseSecurityStatus sec = databaseM->getCachedSecurityProtocolStatus();
-    statusbar_1->SetStatusText(wxString::Format("WireCrypt: %s (%s)", sec.wireEncryption.c_str(), sec.authPlugin.c_str()), 2);
+    // filled in by updateSecurityStatusField() once the frame is shown
+    statusbar_1->SetStatusText("WireCrypt: ...", 2);
     statusbar_1->SetStatusText("Rows fetched", 1);
     statusbar_1->SetStatusText("Transaction status", 3);
 
@@ -3320,8 +3337,8 @@ void ExecuteSqlFrame::OnConnectionSwitcherSelect(wxCommandEvent& WXUNUSED(event)
     {
         statusbar_1->SetStatusText(databaseM->getConnectionInfoString(), 0);
         statusbar_1->SetStatusText("Rows fetched", 1);
-        DatabaseSecurityStatus sec = databaseM->getCachedSecurityProtocolStatus();
-        statusbar_1->SetStatusText(wxString::Format("WireCrypt: %s (%s)", sec.wireEncryption.c_str(), sec.authPlugin.c_str()), 2);
+        statusbar_1->SetStatusText("WireCrypt: ...", 2);
+        CallAfter(&ExecuteSqlFrame::updateSecurityStatusField);
         statusbar_1->SetStatusText("Transaction status", 3);
     }
 
