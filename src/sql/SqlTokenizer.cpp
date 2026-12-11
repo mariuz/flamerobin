@@ -247,8 +247,11 @@ bool SqlTokenizer::isReservedWord(const wxString& word, int odsMajor,
     if (word.IsEmpty())
         return false;
 
-    const wxString searchWord(word.Upper());
-    if (searchWord == "TERM" || searchWord == "TERMINATOR")
+    // use case-insensitive comparison instead of wxString::Upper()
+
+    if (word.CmpNoCase("TERM") == 0)
+        return true;
+    if (word.CmpNoCase("TERMINATOR") == 0)
         return true;
 
     const FirebirdKeywordVersion version(
@@ -257,7 +260,7 @@ bool SqlTokenizer::isReservedWord(const wxString& word, int odsMajor,
         getKeywordSetForVersion(version.major));
     for (size_t i = 0; i < keywordSet.reservedCount; ++i)
     {
-        if (searchWord == wxString::FromUTF8(keywordSet.reserved[i]).Upper())
+        if (word.CmpNoCase(wxString::FromUTF8(keywordSet.reserved[i])) == 0)
             return true;
     }
     return false;
@@ -269,8 +272,11 @@ bool SqlTokenizer::isKeyword(const wxString& word, int odsMajor, int odsMinor)
     if (word.IsEmpty())
         return false;
 
-    const wxString searchWord(word.Upper());
-    if (searchWord == "TERM" || searchWord == "TERMINATOR")
+    // use case-insensitive comparison instead of wxString::Upper()
+
+    if (word.CmpNoCase("TERM") == 0)
+        return true;
+    if (word.CmpNoCase("TERMINATOR") == 0)
         return true;
 
     const FirebirdKeywordVersion version(
@@ -279,7 +285,7 @@ bool SqlTokenizer::isKeyword(const wxString& word, int odsMajor, int odsMinor)
         getKeywordSetForVersion(version.major));
     for (size_t i = 0; i < keywordSet.keywordsCount; ++i)
     {
-        if (searchWord == wxString::FromUTF8(keywordSet.keywords[i]).Upper())
+        if (word.CmpNoCase(wxString::FromUTF8(keywordSet.keywords[i])) == 0)
             return true;
     }
     return false;
