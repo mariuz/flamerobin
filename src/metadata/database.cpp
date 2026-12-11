@@ -1360,6 +1360,7 @@ void Database::connect(const wxString& password, ProgressIndicator* indicator)
         if (databaseDAL_M->isConnected())
         {
             connectedM = true;
+            securityStatusCachedM = false;
             if (authenticationModeM.getUseEncryptedPassword()
                 && !connectionCredentialsM && !credentialsM.getPassword().IsEmpty())
             {
@@ -1845,6 +1846,7 @@ void Database::setDisconnected()
     metadataLoaderM = 0;
     resetCredentials();     // "forget" temporary username/password
     connectedM = false;
+    securityStatusCachedM = false;
     resetPendingLoadData();
 
     // remove entire DBH beneath
@@ -3077,6 +3079,18 @@ bool isEngineVersionAtLeast(const std::string& version,
     return parts[2] >= reqPatch;
 }
 } // anonymous namespace
+
+DatabaseSecurityStatus Database::getCachedSecurityProtocolStatus()
+{
+    if (!isConnected())
+        return getSecurityProtocolStatus();
+    if (!securityStatusCachedM)
+    {
+        securityStatusCacheM = getSecurityProtocolStatus();
+        securityStatusCachedM = true;
+    }
+    return securityStatusCacheM;
+}
 
 DatabaseSecurityStatus Database::getSecurityProtocolStatus()
 {
