@@ -610,5 +610,46 @@ int main()
         ok = checkStr(t5.getCurrentTokenString(), "3.141_592_653", "3.141_592_653 token string") && ok;
     }
 
+    // isSystemTableSelect(): only system/monitoring tables after FROM or
+    // JOIN make a SELECT run in a read-only transaction (issue #828)
+    {
+        ok = check(!SqlTokenizer::isSystemTableSelect(
+            "SELECT r.RDB$DB_KEY, r.HTTPPORT FROM WEBPARAMS r"),
+            "isSystemTableSelect: RDB$DB_KEY of a user table") && ok;
+        ok = check(!SqlTokenizer::isSystemTableSelect(
+            "select RDB$GET_CONTEXT('SYSTEM', 'ENGINE_VERSION'), t.* from T t"),
+            "isSystemTableSelect: RDB$GET_CONTEXT on a user table") && ok;
+        ok = check(!SqlTokenizer::isSystemTableSelect(
+            "SELECT * FROM CUSTOMER WHERE NAME = 'FROM RDB$DATABASE'"),
+            "isSystemTableSelect: system table name inside a string") && ok;
+        ok = check(!SqlTokenizer::isSystemTableSelect(
+            "SELECT * FROM T -- FROM MON$ATTACHMENTS"),
+            "isSystemTableSelect: system table name inside a comment") && ok;
+        ok = check(!SqlTokenizer::isSystemTableSelect(
+            "UPDATE RDB$DATABASE SET RDB$DESCRIPTION = NULL"),
+            "isSystemTableSelect: not a SELECT") && ok;
+        ok = check(!SqlTokenizer::isSystemTableSelect(""),
+            "isSystemTableSelect: empty statement") && ok;
+
+        ok = check(SqlTokenizer::isSystemTableSelect(
+            "SELECT * FROM MON$ATTACHMENTS"),
+            "isSystemTableSelect: FROM MON$ATTACHMENTS") && ok;
+        ok = check(SqlTokenizer::isSystemTableSelect(
+            "  /* list */ select r.rdb$relation_name from rdb$relations r"),
+            "isSystemTableSelect: lower case, leading comment") && ok;
+        ok = check(SqlTokenizer::isSystemTableSelect(
+            "SELECT t.ID FROM T t JOIN SEC$USERS u ON u.SEC$USER_NAME = t.NAME"),
+            "isSystemTableSelect: JOIN SEC$USERS") && ok;
+        ok = check(SqlTokenizer::isSystemTableSelect(
+            "SELECT * FROM (SELECT * FROM MON$STATEMENTS) s"),
+            "isSystemTableSelect: derived table") && ok;
+        ok = check(SqlTokenizer::isSystemTableSelect(
+            "WITH a AS (SELECT * FROM MON$ATTACHMENTS) SELECT * FROM a"),
+            "isSystemTableSelect: CTE") && ok;
+        ok = check(SqlTokenizer::isSystemTableSelect(
+            "SELECT * FROM \"RDB$DATABASE\""),
+            "isSystemTableSelect: quoted table name") && ok;
+    }
+
     return ok ? 0 : 1;
 }
