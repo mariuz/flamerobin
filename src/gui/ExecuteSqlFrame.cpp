@@ -4403,31 +4403,34 @@ bool ExecuteSqlFrame::execute(wxString sql, const wxString& terminator,
             if (transactionM == nullptr)
                 transactionM = databaseM->getDALDatabase()->createTransaction();
 
+            // the access mode the transaction is started with: editing the
+            // grid must be disabled for a read-only transaction (issue #828)
+            fr::TransactionAccessMode startedMode = transactionAccessModeM;
             if (!transactionM->isActive())
             {
                 fr::TransactionIsolationLevel level = transactionIsolationLevelM;
                 fr::TransactionAccessMode mode = transactionAccessModeM;
                 fr::TransactionLockResolution resolution = transactionLockResolutionM;
 
-                if (sql.Upper().Contains("MON$") || sql.Upper().Contains("RDB$") || sql.Upper().Contains("SEC$"))
+                // For SELECTs from system and monitoring tables use a
+                // read-only Read Committed (or Read Consistency on FB4+)
+                // transaction for better stability and to avoid hangs with
+                // Snapshot isolation. Only look at the tables read: system
+                // columns like RDB$DB_KEY of user tables don't count, those
+                // rows must stay editable (issue #828).
+                if (SqlTokenizer::isSystemTableSelect(sql))
                 {
-                    // For MON$ tables, use Read Committed (or Read Consistency on FB4+)
-                    // for better stability and to avoid hangs with Snapshot isolation.
                     if (level != fr::TransactionIsolationLevel::ReadCommitted &&
                         level != fr::TransactionIsolationLevel::ReadConsistency &&
                         level != fr::TransactionIsolationLevel::ReadDirty)
                     {
                         level = fr::TransactionIsolationLevel::ReadCommitted;
                     }
-
-                    // Only switch to Read mode if it's likely a SELECT
-                    if (sql.Upper().Trim(false).StartsWith("SELECT"))
-                    {
-                        mode = fr::TransactionAccessMode::Read;
-                        resolution = fr::TransactionLockResolution::NoWait;
-                    }
+                    mode = fr::TransactionAccessMode::Read;
+                    resolution = fr::TransactionLockResolution::NoWait;
                 }
                 transactionM->setAccessMode(mode);
+                startedMode = mode;
                 transactionM->setIsolationLevel(level);
                 transactionM->setLockResolution(resolution);
             }
@@ -4439,7 +4442,7 @@ bool ExecuteSqlFrame::execute(wxString sql, const wxString& terminator,
             transactionM->start();
             inTransaction(true);
 
-            grid_data->EnableEditing(transactionAccessModeM == fr::TransactionAccessMode::Write);
+            grid_data->EnableEditing(startedMode == fr::TransactionAccessMode::Write);
         }
 
         int fetch1 = 0, mark1 = 0, read1 = 0, write1 = 0, ins1 = 0, upd1 = 0,

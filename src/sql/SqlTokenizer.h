@@ -210,6 +210,11 @@ public:
     static wxString getKeyword(SqlTokenType token, bool upperCase);
     // returns array of keyword strings
     static wxArrayString getKeywords(KeywordCase kwc);
+
+    // True if the statement is a SELECT (or WITH ... SELECT) that reads a Firebird system or
+    // monitoring table (RDB$, MON$ or SEC$ name directly after FROM or
+    // JOIN). Columns such as RDB$DB_KEY of user tables don't count.
+    static bool isSystemTableSelect(const wxString& statement);
     static wxArrayString getKeywords(KeywordCase kwc, int odsMajor,
         int odsMinor);
     // returns all keywords in one string, separated by spaces

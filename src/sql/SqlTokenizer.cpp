@@ -679,3 +679,37 @@ void SqlTokenizer::numberToken()
         }
     }
 }
+
+/*static*/
+bool SqlTokenizer::isSystemTableSelect(const wxString& statement)
+{
+    SqlTokenizer tokenizer(statement);
+    SqlTokenType token = tokenizer.getCurrentToken();
+    if (token == tkWHITESPACE || token == tkCOMMENT)
+    {
+        if (!tokenizer.jumpToken(false))
+            return false;
+        token = tokenizer.getCurrentToken();
+    }
+    if (token != kwSELECT && token != kwWITH)
+        return false;
+
+    bool afterFromOrJoin = false;
+    while (tokenizer.jumpToken(false))
+    {
+        token = tokenizer.getCurrentToken();
+        if (afterFromOrJoin && token != tkPARENOPEN)
+        {
+            wxString name(tokenizer.getCurrentTokenString().Upper());
+            if (name.StartsWith("\""))
+                name = name.Mid(1);
+            if (name.StartsWith("RDB$") || name.StartsWith("MON$")
+                || name.StartsWith("SEC$"))
+            {
+                return true;
+            }
+        }
+        afterFromOrJoin = (token == kwFROM || token == kwJOIN);
+    }
+    return false;
+}
