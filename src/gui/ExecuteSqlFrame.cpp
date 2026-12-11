@@ -725,7 +725,10 @@ ExecuteSqlFrame::ExecuteSqlFrame(wxWindow* WXUNUSED(parent), int id,
     else
         notebook_pane_3->Hide();
 
-    statusbar_1 = CreateStatusBar(4);
+    // no wxSTB_SHOW_TIPS: updateConnectionStatus() sets its own tooltip
+    // (with the wire encryption), which wx does not allow together with
+    // the automatic tooltips for ellipsized fields (issue #831)
+    statusbar_1 = CreateStatusBar(4, wxSTB_DEFAULT_STYLE & ~wxSTB_SHOW_TIPS);
     SetStatusBarPane(-1);
     button_status_cancel = new wxButton(statusbar_1, Cmds::Query_Cancel,
         _("Cancel"), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
