@@ -30,24 +30,33 @@
     #include "wx/wx.h"
 #endif
 
+#include <wx/dir.h>
 #include <wx/ffile.h>
 #include <wx/filefn.h>
 #include <wx/filename.h>
 #include <map>
+#include <set>
 
 #include "config/Config.h"
 #include "metadata/database.h"
 #include "statementHistory.h"
 
+static wxString getHistoryDir()
+{
+    return config().getUserHomePath() + "history/";
+}
+
+static void ensureHistoryDirExists()
+{
+    wxString dir = getHistoryDir();
+    if (!wxDirExists(dir))
+        wxFileName::Mkdir(dir, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL);
+}
+
 wxString StatementHistory::getFilename(StatementHistory::Position item)
 {
-    wxString fn = config().getUserHomePath() + "history/";
-    if (!wxDirExists(fn))
-        wxFileName::Mkdir(fn, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL);
-
-    for (Position i=0; i<storageNameM.Length(); ++i)
-        fn += wxString::Format("%04x", storageNameM[i]);
-    fn << "_ITEM_" << (item);
+    wxString fn(filenamePrefixM);
+    fn << item;
     return fn;
 }
 
@@ -55,17 +64,45 @@ StatementHistory::StatementHistory(const wxString& storageName)
 {
     storageNameM = storageName;
     sizeM = 0;
-    while (true)    // load history
+
+    // Compute the (constant) file name prefix only once, instead of
+    // formatting it - and checking that the directory exists - for every
+    // single item (issue #822).
+    wxString itemPrefix;
+    for (size_t i = 0; i < storageNameM.Length(); ++i)
+        itemPrefix += wxString::Format("%04x", storageNameM[i]);
+    itemPrefix += "_ITEM_";
+    ensureHistoryDirExists();
+    filenamePrefixM = getHistoryDir() + itemPrefix;
+
+    // Load history: items are stored as files <prefix>0 .. <prefix>N-1.
+    // Enumerate the directory once instead of probing the files one by one
+    // with wxFileExists(), which needs one file system call per history
+    // item and gets very slow with a large history (issue #822).
+    std::set<Position> items;
+    wxDir dir(getHistoryDir());
+    if (dir.IsOpened())
     {
-        if (!wxFileExists(getFilename(sizeM)))
-            break;
-        sizeM++;
+        wxString filename;
+        bool cont = dir.GetFirst(&filename, itemPrefix + "*", wxDIR_FILES);
+        while (cont)
+        {
+            wxString suffix = filename.Mid(itemPrefix.Length());
+            unsigned long index;
+            if (!suffix.empty() && suffix.IsNumber() && suffix.ToULong(&index))
+                items.insert(Position(index));
+            cont = dir.GetNext(&filename);
+        }
     }
+    // the history ends at the first missing item
+    while (items.count(sizeM))
+        sizeM++;
 }
 
 StatementHistory::StatementHistory(const StatementHistory& source)
 {
     storageNameM = source.storageNameM;
+    filenamePrefixM = source.filenamePrefixM;
     sizeM = source.sizeM;
 }
 
@@ -140,6 +177,7 @@ void StatementHistory::add(const wxString& str)
 
     if (sizeM == 0 || get(sizeM-1) != str)
     {
+        ensureHistoryDirExists();
         wxFFile f(getFilename(sizeM), "wb+");
         if (f.IsOpened())
         {
