@@ -38,6 +38,7 @@ private:
     StatementHistory(const wxString& storageName);
     wxString getFilename(Position item);
     wxString storageNameM;
+    wxString filenamePrefixM;
     Position sizeM;
 
 public:
