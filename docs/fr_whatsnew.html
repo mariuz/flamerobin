@@ -9,6 +9,17 @@
 http://www.flamerobin.org/bugs.php or https://github.com/mariuz/flamerobin/issues</font><br>
 <br><br>
 <!-- *********************** section starts here ************************ -->
+<font size=+2>Changes in FlameRobin 26.12.7</font><br>
+<br><br>
+
+<font size=+1 color="#AA0000"><B>SQL Editor (#822, #827)</B></font><br>
+<br>
+- <b>No Monitoring Query When Opening the SQL Editor (#822)</b>: The connection's network protocol, client address and wire encryption are now read with <code>RDB$GET_CONTEXT</code> instead of <code>MON$ATTACHMENTS</code>, which could take a very long time on a busy server. The SQL Editor also fills in its WireCrypt status bar field after the window has opened, and no longer shows the authentication method there. The authentication method is now read from <code>MON$ATTACHMENTS</code> only by the metadata templates that show it.<br>
+<br><br>
+
+<!-- ***************************** section ends here ******************* -->
+
+<!-- *********************** section starts here ************************ -->
 <font size=+2>Changes in FlameRobin 26.12.6</font><br>
 <br><br>
 
