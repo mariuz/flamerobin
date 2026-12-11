@@ -1035,7 +1035,7 @@ void ExecuteSqlFrame::set_properties()
     statusbar_1->SetStatusWidths(4, statusbar_widths);
 
     statusbar_1->SetStatusText(databaseM->getConnectionInfoString(), 0);
-    DatabaseSecurityStatus sec = databaseM->getSecurityProtocolStatus();
+    DatabaseSecurityStatus sec = databaseM->getCachedSecurityProtocolStatus();
     statusbar_1->SetStatusText(wxString::Format("WireCrypt: %s (%s)", sec.wireEncryption.c_str(), sec.authPlugin.c_str()), 2);
     statusbar_1->SetStatusText("Rows fetched", 1);
     statusbar_1->SetStatusText("Transaction status", 3);
@@ -3320,7 +3320,7 @@ void ExecuteSqlFrame::OnConnectionSwitcherSelect(wxCommandEvent& WXUNUSED(event)
     {
         statusbar_1->SetStatusText(databaseM->getConnectionInfoString(), 0);
         statusbar_1->SetStatusText("Rows fetched", 1);
-        DatabaseSecurityStatus sec = databaseM->getSecurityProtocolStatus();
+        DatabaseSecurityStatus sec = databaseM->getCachedSecurityProtocolStatus();
         statusbar_1->SetStatusText(wxString::Format("WireCrypt: %s (%s)", sec.wireEncryption.c_str(), sec.authPlugin.c_str()), 2);
         statusbar_1->SetStatusText("Transaction status", 3);
     }

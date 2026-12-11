@@ -714,6 +714,35 @@ bool runOfflineTests()
             "FB 5.0 embedded: reports Embedded/Local and wireEncryption='N/A'") && ok;
     }
 
+    // 9. Cached status: one MON$ATTACHMENTS query per connection (issue #822)
+    {
+        auto state = std::make_shared<MockSecurityState>();
+        state->odsMajor = 13;
+        state->odsMinor = 1;
+        state->engineVersion = "5.0.4";
+        state->authMethod = "Srp256";
+
+        DatabasePtr db = createConnectedMockDatabase(state);
+        DatabaseSecurityStatus first = db->getCachedSecurityProtocolStatus();
+        DatabaseSecurityStatus second = db->getCachedSecurityProtocolStatus();
+        ok = check(state->preparedStatements.size() == 1
+            && first.authPlugin == "Srp256" && second.authPlugin == "Srp256",
+            "Cached status: queries the server only once per connection") && ok;
+
+        // a new connection must query again
+        state->strictSecurityPhase = false;
+        db->disconnect();
+        db->connect("");
+        state->strictSecurityPhase = true;
+        state->preparedStatements.clear();
+        state->authMethod = "Legacy_Auth";
+        DatabaseSecurityStatus afterReconnect =
+            db->getCachedSecurityProtocolStatus();
+        ok = check(state->preparedStatements.size() == 1
+            && afterReconnect.authPlugin == "Legacy_Auth",
+            "Cached status: is refreshed after reconnecting") && ok;
+    }
+
     return ok;
 }
 

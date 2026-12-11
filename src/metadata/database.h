@@ -211,6 +211,10 @@ private:
     MetadataLoader* metadataLoaderM;
 
     bool connectedM;
+    // cached result of getSecurityProtocolStatus() for the current
+    // connection, see getCachedSecurityProtocolStatus()
+    bool securityStatusCachedM = false;
+    DatabaseSecurityStatus securityStatusCacheM;
     wxString databaseCharsetM;
     wxString connectionUserM;
     wxString connectionRoleM;
@@ -406,6 +410,10 @@ public:
     wxString getRole() const;
     wxString getCryptKeyData() const;
     DatabaseSecurityStatus getSecurityProtocolStatus();
+    // Same as getSecurityProtocolStatus(), but queries the server only once
+    // per connection: the values cannot change while connected, and the
+    // MON$ATTACHMENTS query can be slow on busy servers (issue #822).
+    DatabaseSecurityStatus getCachedSecurityProtocolStatus();
 
     fr::IDatabasePtr getDALDatabase() const override;
     void setPath(const wxString& value);
