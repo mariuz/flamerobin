@@ -283,6 +283,22 @@ int main()
         "isReservedWord MYTABLE false") && ok;
     ok = check(!SqlTokenizer::isReservedWord(""),
         "isReservedWord empty false") && ok;
+    ok = check(SqlTokenizer::isReservedWord("select"),
+        "isReservedWord lowercase select") && ok;
+    ok = check(SqlTokenizer::isReservedWord("SeLeCt"),
+        "isReservedWord mixed case SeLeCt") && ok;
+    ok = check(SqlTokenizer::isReservedWord("terminator"),
+        "isReservedWord lowercase terminator") && ok;
+    ok = check(!SqlTokenizer::isReservedWord("SELEC"),
+        "isReservedWord prefix SELEC false") && ok;
+    ok = check(!SqlTokenizer::isReservedWord("SELECTX"),
+        "isReservedWord longer SELECTX false") && ok;
+    ok = check(!SqlTokenizer::isReservedWord(wxString::FromUTF8("S\xC3\x89LECT")),
+        "isReservedWord non-ASCII false") && ok;
+    ok = check(SqlTokenizer::isKeyword("select", -1, -1),
+        "isKeyword lowercase select") && ok;
+    ok = check(!SqlTokenizer::isKeyword("MYTABLE", -1, -1),
+        "isKeyword MYTABLE false") && ok;
 
     // Test 21: getKeyword with explicit case (no config dependency)
     ok = checkStr(SqlTokenizer::getKeyword(kwSELECT, true), "SELECT",
