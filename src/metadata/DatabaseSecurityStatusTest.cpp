@@ -125,11 +125,6 @@ struct MockSecurityState
     std::string remoteProtocol = "TCPv4";
     std::string remoteAddress = "127.0.0.1/54321";
 
-    bool monWireEncryptedIsNull = false;
-    bool monWireEncrypted = true;
-    bool monWireCryptPluginIsNull = true;
-    std::string monWireCryptPlugin;
-
     bool authMethodIsNull = false;
     std::string authMethod = "Srp";
 
@@ -274,12 +269,10 @@ public:
         if (!stateM || !stateM->strictSecurityPhase)
             return;
 
-        if (up.find("FROM MON$ATTACHMENTS") != std::string::npos)
+        // connection details from RDB$GET_CONTEXT('SYSTEM', ...)
+        if (up.find("'NETWORK_PROTOCOL'") != std::string::npos)
         {
-            const bool isFB30 = (stateM->odsMajor >= 12);
-            const bool isFB40 = (stateM->odsMajor >= 13);
-
-            std::vector<RowCell> r(6);
+            std::vector<RowCell> r(4);
             if (!stateM->embedded)
             {
                 r[0].isNull = false;
@@ -287,27 +280,25 @@ public:
                 r[1].isNull = false;
                 r[1].strVal = stateM->remoteAddress;
             }
-
-            if (isFB40)
+            r[2].isNull = stateM->engineVersion.empty();
+            r[2].strVal = stateM->engineVersion;
+            if (up.find("'WIRE_ENCRYPTED'") != std::string::npos)
             {
-                r[2].isNull = stateM->monWireEncryptedIsNull;
-                r[2].boolVal = stateM->monWireEncrypted;
-                r[3].isNull = stateM->monWireCryptPluginIsNull;
-                r[3].strVal = stateM->monWireCryptPlugin;
+                r[3].isNull = stateM->embedded || stateM->contextWireEncryptedIsNull;
+                r[3].strVal = stateM->contextWireEncrypted;
             }
+            rowsM.push_back(r);
+            return;
+        }
 
-            if (isFB30)
+        if (up.find("FROM MON$ATTACHMENTS") != std::string::npos)
+        {
+            std::vector<RowCell> r(1);
+            if (stateM->odsMajor >= 12)
             {
-                r[4].isNull = stateM->authMethodIsNull;
-                r[4].strVal = stateM->authMethod;
+                r[0].isNull = stateM->authMethodIsNull;
+                r[0].strVal = stateM->authMethod;
             }
-
-            if (isFB30 && !isFB40)
-            {
-                r[5].isNull = stateM->engineVersion.empty();
-                r[5].strVal = stateM->engineVersion;
-            }
-
             rowsM.push_back(r);
             return;
         }
@@ -598,8 +589,8 @@ bool runOfflineTests()
 
         ok = check(!state->prepareOrExecuteThrew,
             "FB 3.0.3 (ODS 12.0): does not query MON$WIRE_ENCRYPTED or WIRE_ENCRYPTED context") && ok;
-        ok = check(state->preparedStatements.size() == 1,
-            "FB 3.0.3 (ODS 12.0): executes only single MON$ATTACHMENTS query") && ok;
+        ok = check(state->preparedStatements.size() == 2,
+            "FB 3.0.3 (ODS 12.0): executes only the context and auth method queries") && ok;
         ok = check(sec.wireEncryption == "N/A" && sec.authPlugin == "Srp",
             "FB 3.0.3 (ODS 12.0): reports wireEncryption='N/A' and authPlugin='Srp'") && ok;
     }
@@ -665,7 +656,7 @@ bool runOfflineTests()
 
         ok = check(!state->prepareOrExecuteThrew,
             "FB 3.0.12 embedded: zero exceptions in prepare/execute") && ok;
-        ok = check(state->preparedStatements.size() == 1,
+        ok = check(state->preparedStatements.size() == 2,
             "FB 3.0.12 embedded: skips WIRE_ENCRYPTED query when protocol is NULL") && ok;
         ok = check(sec.remoteProtocol == "Embedded"
             && sec.remoteAddress == "Local"
@@ -680,25 +671,20 @@ bool runOfflineTests()
         state->odsMajor = 13;
         state->odsMinor = 1;
         state->engineVersion = "5.0.4";
-        state->monWireEncryptedIsNull = false;
-        state->monWireEncrypted = true;
-        state->monWireCryptPluginIsNull = false;
-        state->monWireCryptPlugin = "ChaCha64";
+        state->contextWireEncrypted = "TRUE";
         state->authMethod = "Srp256";
 
         DatabasePtr db = createConnectedMockDatabase(state);
         DatabaseSecurityStatus sec = db->getSecurityProtocolStatus();
 
-        ok = check(!state->prepareOrExecuteThrew && state->preparedStatements.size() == 1,
-            "FB 5.0 encrypted: single MON$ATTACHMENTS query with zero exceptions") && ok;
+        ok = check(!state->prepareOrExecuteThrew && state->preparedStatements.size() == 2,
+            "FB 5.0 encrypted: one context query and one auth method query, zero exceptions") && ok;
         ok = check(sec.wireEncryption == "Enabled" && sec.authPlugin == "Srp256",
             "FB 5.0 encrypted: reports wireEncryption='Enabled' and authPlugin='Srp256'") && ok;
 
         // Unencrypted on FB 5.0
         state->preparedStatements.clear();
-        state->monWireEncrypted = false;
-        state->monWireCryptPluginIsNull = true;
-        state->monWireCryptPlugin.clear();
+        state->contextWireEncrypted = "FALSE";
         sec = db->getSecurityProtocolStatus();
         ok = check(sec.wireEncryption == "Disabled",
             "FB 5.0 unencrypted: reports wireEncryption='Disabled'") && ok;
@@ -706,7 +692,6 @@ bool runOfflineTests()
         // Embedded on FB 5.0
         state->preparedStatements.clear();
         state->embedded = true;
-        state->monWireEncryptedIsNull = true;
         sec = db->getSecurityProtocolStatus();
         ok = check(sec.remoteProtocol == "Embedded"
             && sec.remoteAddress == "Local"
@@ -725,7 +710,7 @@ bool runOfflineTests()
         DatabasePtr db = createConnectedMockDatabase(state);
         DatabaseSecurityStatus first = db->getCachedSecurityProtocolStatus();
         DatabaseSecurityStatus second = db->getCachedSecurityProtocolStatus();
-        ok = check(state->preparedStatements.size() == 1
+        ok = check(state->preparedStatements.size() == 2
             && first.authPlugin == "Srp256" && second.authPlugin == "Srp256",
             "Cached status: queries the server only once per connection") && ok;
 
@@ -738,9 +723,39 @@ bool runOfflineTests()
         state->authMethod = "Legacy_Auth";
         DatabaseSecurityStatus afterReconnect =
             db->getCachedSecurityProtocolStatus();
-        ok = check(state->preparedStatements.size() == 1
+        ok = check(state->preparedStatements.size() == 2
             && afterReconnect.authPlugin == "Legacy_Auth",
             "Cached status: is refreshed after reconnecting") && ok;
+    }
+
+    // 10. Without the auth method, MON$ATTACHMENTS is never queried (issue #822)
+    {
+        auto state = std::make_shared<MockSecurityState>();
+        state->odsMajor = 13;
+        state->odsMinor = 1;
+        state->engineVersion = "5.0.4";
+        state->contextWireEncrypted = "TRUE";
+
+        DatabasePtr db = createConnectedMockDatabase(state);
+        DatabaseSecurityStatus sec = db->getCachedSecurityProtocolStatus(false);
+        bool queriedMon = false;
+        for (const std::string& sql : state->preparedStatements)
+            queriedMon = queriedMon || toUpperAscii(sql).find("MON$") != std::string::npos;
+        ok = check(!queriedMon && state->preparedStatements.size() == 1
+            && sec.wireEncryption == "Enabled" && sec.remoteProtocol == "TCPv4"
+            && sec.authPlugin.IsEmpty(),
+            "No auth method: single RDB$GET_CONTEXT query, no MON$ATTACHMENTS") && ok;
+
+        // asking for the auth method later queries it, the rest stays cached
+        state->preparedStatements.clear();
+        sec = db->getCachedSecurityProtocolStatus(true);
+        ok = check(sec.authPlugin == "Srp" && !state->preparedStatements.empty(),
+            "No auth method: auth method is loaded when asked for later") && ok;
+        state->preparedStatements.clear();
+        db->getCachedSecurityProtocolStatus(false);
+        db->getCachedSecurityProtocolStatus(true);
+        ok = check(state->preparedStatements.empty(),
+            "No auth method: full status is cached afterwards") && ok;
     }
 
     return ok;
@@ -796,7 +811,7 @@ bool runLiveFirebirdTests(const char* serverEnv)
         ok = check(sec.authPlugin != "SRP / Legacy" && !sec.authPlugin.IsEmpty(),
             "Live Firebird: authPlugin populated from MON$ATTACHMENTS") && ok;
         ok = check(sec.remoteAddress != "Local / Connected" && !sec.remoteAddress.IsEmpty(),
-            "Live Firebird: remoteAddress populated from MON$ATTACHMENTS") && ok;
+            "Live Firebird: remoteAddress populated from RDB$GET_CONTEXT") && ok;
 
         // Cross-check against RDB$GET_CONTEXT('SYSTEM', 'WIRE_ENCRYPTED') on FB 3.0.4+ / 4+ / 5+ / 6+
         {
