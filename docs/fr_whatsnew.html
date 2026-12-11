@@ -9,6 +9,18 @@
 http://www.flamerobin.org/bugs.php or https://github.com/mariuz/flamerobin/issues</font><br>
 <br><br>
 <!-- *********************** section starts here ************************ -->
+<font size=+2>Changes in FlameRobin 26.12.8</font><br>
+<br><br>
+
+<font size=+1 color="#AA0000"><B>SQL Editor (#826, #828, #829, #830)</B></font><br>
+<br>
+- <b>Editable Results When Selecting RDB$DB_KEY (#828)</b>: Queries that select system columns such as <code>RDB$DB_KEY</code> from your own tables no longer run in a read-only transaction, so the results can be edited again instead of failing with "attempted update during read-only transaction". Only queries that read system or monitoring tables (named after <code>FROM</code> or <code>JOIN</code>) use a read-only transaction, and the data grid can't be edited for those.<br>
+- <b>More Room for the Connection in the Status Bar (#826)</b>: The rows fetched and caret position fields are only as wide as their text needs, and the connection field gets most of the remaining space again. The status bar tooltip shows the full connection string and the wire encryption.<br>
+<br><br>
+
+<!-- ***************************** section ends here ******************* -->
+
+<!-- *********************** section starts here ************************ -->
 <font size=+2>Changes in FlameRobin 26.12.7</font><br>
 <br><br>
 
