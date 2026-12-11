@@ -762,19 +762,57 @@ ExecuteSqlFrame::ExecuteSqlFrame(wxWindow* WXUNUSED(parent), int id,
     // Ask the server for the connection's wire encryption only after the
     // frame has been shown, so a slow server cannot delay opening the
     // SQL editor (issue #822).
-    CallAfter(&ExecuteSqlFrame::updateSecurityStatusField);
+    CallAfter(&ExecuteSqlFrame::updateSecurityStatus);
 }
 
-void ExecuteSqlFrame::updateSecurityStatusField()
+//! The connection field gets most of the free space, the rows fetched and
+//! caret position fields only as much as their texts need (issue #826).
+void ExecuteSqlFrame::setStatusBarWidths()
+{
+    if (!statusbar_1)
+        return;
+    // field width needed for the widest of the given texts
+    auto fieldWidth = [this](std::initializer_list<wxString> texts)
+    {
+        int width = 0;
+        for (const wxString& text : texts)
+            width = std::max(width, statusbar_1->GetTextExtent(text).GetWidth());
+        return width + FromDIP(16);    // borders and padding
+    };
+    int statusbar_widths[] = {
+        -3,
+        fieldWidth({ formatGridFetchStatusText(9999999, false),
+            wxString::Format(_("%d row%s affected directly."), 9999999, "s") }),
+        fieldWidth({ "99999 : 9999", _("File saved") }),
+        -2
+    };
+    statusbar_1->SetStatusWidths(4, statusbar_widths);
+}
+
+//! Shows the connection in the first status bar field, and the full
+//! connection and wire encryption in the status bar tooltip, as the field
+//! may be too narrow for long database paths (issue #826).
+void ExecuteSqlFrame::updateConnectionStatus()
 {
     if (!statusbar_1 || !databaseM)
+        return;
+    wxString info = databaseM->getConnectionInfoString();
+    statusbar_1->SetStatusText(info, 0);
+    if (!wireCryptStatusM.empty())
+        info += "\n" + wxString::Format(_("WireCrypt: %s"), wireCryptStatusM.c_str());
+    statusbar_1->SetToolTip(info);
+}
+
+void ExecuteSqlFrame::updateSecurityStatus()
+{
+    if (!databaseM)
         return;
     // the authentication method needs a (potentially slow) MON$ATTACHMENTS
     // query, so it is not shown here
     DatabaseSecurityStatus sec =
         databaseM->getCachedSecurityProtocolStatus(false);
-    statusbar_1->SetStatusText(
-        wxString::Format("WireCrypt: %s", sec.wireEncryption.c_str()), 2);
+    wireCryptStatusM = sec.wireEncryption;
+    updateConnectionStatus();
 }
 
 Database* ExecuteSqlFrame::getDatabase() const
@@ -1048,12 +1086,9 @@ void ExecuteSqlFrame::set_properties()
 {
     SetSize(wxSize(628, 488));
 
-    int statusbar_widths[] = { -2, FromDIP(210), FromDIP(140), -2 };
-    statusbar_1->SetStatusWidths(4, statusbar_widths);
+    setStatusBarWidths();
 
-    statusbar_1->SetStatusText(databaseM->getConnectionInfoString(), 0);
-    // filled in by updateSecurityStatusField() once the frame is shown
-    statusbar_1->SetStatusText("WireCrypt: ...", 2);
+    updateConnectionStatus();
     statusbar_1->SetStatusText("Rows fetched", 1);
     statusbar_1->SetStatusText("Transaction status", 3);
 
@@ -3335,10 +3370,10 @@ void ExecuteSqlFrame::OnConnectionSwitcherSelect(wxCommandEvent& WXUNUSED(event)
 
     if (statusbar_1)
     {
-        statusbar_1->SetStatusText(databaseM->getConnectionInfoString(), 0);
+        wireCryptStatusM.clear();
+        updateConnectionStatus();
+        CallAfter(&ExecuteSqlFrame::updateSecurityStatus);
         statusbar_1->SetStatusText("Rows fetched", 1);
-        statusbar_1->SetStatusText("WireCrypt: ...", 2);
-        CallAfter(&ExecuteSqlFrame::updateSecurityStatusField);
         statusbar_1->SetStatusText("Transaction status", 3);
     }
 
@@ -5419,8 +5454,7 @@ void ExecuteSqlFrame::update(Subject*)
         Close();
         return;
     }
-    if (databaseM && statusbar_1)
-        statusbar_1->SetStatusText(databaseM->getConnectionInfoString(), 0);
+    updateConnectionStatus();
     updateEnvironmentBanner();
     populateConnectionSwitcher();
     updateStatsHistoryTabVisibility();
