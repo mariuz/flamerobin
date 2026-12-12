@@ -139,7 +139,11 @@ jobs:
       env:
         IBPP_TEST_SERVER: localhost/3050
       run: |
-        ctest --test-dir Build -L firebird --output-on-failure --no-tests=error --timeout 300 || {
+        result=0
+        ctest --test-dir Build -L firebird --output-on-failure --no-tests=error --timeout 300 || result=$?
+        # what lost_connection_test found out about SIGPIPE
+        grep "INFO:" Build/Testing/Temporary/LastTest.log || true
+        [ "$result" -eq 0 ] || {
           echo "::warning::Tests against the Firebird 6 snapshot failed (macOS)"
           exit 1
         }
