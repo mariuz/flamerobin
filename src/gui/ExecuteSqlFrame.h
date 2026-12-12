@@ -70,6 +70,10 @@ public:
 
     bool hasSelection();
 
+    // shows the completion list, words are separated by spaces and the first
+    // lenEntered characters of the word are already in the text
+    void showCompletionList(int lenEntered, const wxString& words);
+
     void OnContextMenu(wxContextMenuEvent& event);
     void OnKeyDown(wxKeyEvent& event);
     void OnKillFocus(wxFocusEvent& event);
