@@ -300,6 +300,11 @@ jobs:
         Copy-Item -Path "$fbExtractDir\intl\fbintl.dll" -Destination "$intlDir\" -Force
         Copy-Item -Path "$fbExtractDir\intl\fbintl.conf" -Destination "$intlDir\" -Force
         
+        # Folder for the settings, this enables the portable mode (issue #833)
+        $dataDir = Join-Path $stagingDir "data"
+        New-Item -ItemType Directory -Path $dataDir -Force
+        Copy-Item -Path "install\win32\portable-data-readme.txt" -Destination "$dataDir\readme.txt" -Force
+        
         # Compress to Zip
         $zipPath = "flamerobin-portable-$version-$arch.zip"
         if (Test-Path $zipPath) { Remove-Item -Path $zipPath -Force }

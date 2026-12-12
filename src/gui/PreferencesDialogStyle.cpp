@@ -281,7 +281,7 @@ bool PrefDlgStyleSetting::saveToTargetConfig(Config& config)
     config.setValue("StyleThemeSecondary", fileSecondaryComboBoxM->GetValue());
     config.setValue("StyleActive", styleActiveRadioBoxM->GetSelection());
 
-    wxString userStyleFolder = config.getUserLocalDataDir() + wxFileName::GetPathSeparator() + "xml-styles" + wxFileName::GetPathSeparator();
+    wxString userStyleFolder = config.getUserHomePath() + "xml-styles" + wxFileName::GetPathSeparator();
     if (!wxDirExists(userStyleFolder))
     {
         wxFileName mFile = getStyleManager().getFileNamePrimary();
