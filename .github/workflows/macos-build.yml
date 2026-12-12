@@ -138,6 +138,8 @@ jobs:
       continue-on-error: true
       env:
         IBPP_TEST_SERVER: localhost/3050
+        # the client loads the ICU libraries (time zone names) from here
+        FIREBIRD: /Library/Frameworks/Firebird.framework/Resources
       run: |
         ctest --test-dir Build -L firebird --output-on-failure --no-tests=error --timeout 300 || {
           echo "::warning::Tests against the Firebird 6 snapshot failed (macOS)"

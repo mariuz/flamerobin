@@ -243,13 +243,21 @@ int main(int argc, char** argv)
             "the net test inserted all wide rows");
         ok &= fr_test::check(m.system.cpuThreads > 0 && m.system.memoryTotalBytes > 0
             && !m.system.osName.empty(), "hardware and software of this machine");
-        ok &= fr_test::check(m.networkPath && !m.networkPath->serverAddress.empty()
-            && std::any_of(m.serverPorts.begin(), m.serverPorts.end(),
-                [&m](const fr::BenchmarkPortCheck& c)
-                {
-                    return c.port == m.serverPort
-                        && c.state == fr::BenchmarkPortCheck::State::Open;
-                }), "network path and the open port of the server");
+        if (m.connectionKind == fr::BenchmarkConnectionKind::TcpRemote)
+        {
+            ok &= fr_test::check(m.networkPath && !m.networkPath->serverAddress.empty()
+                && std::any_of(m.serverPorts.begin(), m.serverPorts.end(),
+                    [&m](const fr::BenchmarkPortCheck& c)
+                    {
+                        return c.port == m.serverPort
+                            && c.state == fr::BenchmarkPortCheck::State::Open;
+                    }), "network path and the open port of the server");
+        }
+        else    // the server runs on this machine
+        {
+            ok &= fr_test::check(!m.networkPath && m.serverPorts.empty(),
+                "no network path and port check without a network");
+        }
         // Events are only tested with a fixed RemoteAuxPort; the Firebird
         // container of the CI keeps the default 0, and Firebird 3 cannot
         // report it, so the runner skips the test there. Set
