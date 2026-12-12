@@ -813,6 +813,18 @@ if (APPLE)
             MACOSX_BUNDLE_ICON_FILE "flamerobin.icns"
             MACOSX_BUNDLE_INFO_STRING "FlameRobin, Copyright 2004-${CURYEAR} FlameRobin Team"
     )
+
+    # The Firebird client of vcpkg is copied into the app, but not the ICU
+    # libraries that it loads at run time. The client of the Firebird package
+    # has its own ones.
+    if (ENABLE_VCPKG AND FBCLIENT_LIBRARY MATCHES "vcpkg_installed")
+        add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+            COMMAND "${CMAKE_SOURCE_DIR}/utils/bundle-macos-icu.sh"
+                "${FBCLIENT_LIBRARY_DIR}"
+                "$<TARGET_BUNDLE_CONTENT_DIR:${PROJECT_NAME}>/Frameworks"
+            VERBATIM
+        )
+    endif ()
 endif (APPLE)
 
 find_package(nlohmann_json CONFIG QUIET)
@@ -990,6 +1002,27 @@ add_executable(fbcpp_client_cache_test
 )
 target_link_libraries(fbcpp_client_cache_test fb-cpp::fb-cpp ${wxWidgets_LIBRARIES} ${FR_LIBS})
 add_test(NAME fbcpp_client_cache_test COMMAND fbcpp_client_cache_test)
+
+# The client must find its ICU libraries. On Windows they come with the
+# Firebird client that is added to the packages, not with the one of vcpkg.
+if (NOT WIN32)
+    add_executable(time_zone_name_test
+        ${SOURCEDIR}/engine/db/fbcpp/TimeZoneNameTest.cpp
+        ${SOURCEDIR}/engine/db/DatabaseFactory.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppDatabase.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppTransaction.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppStatement.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppService.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppBlob.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppExtensions.cpp
+        ${SOURCEDIR}/core/FRError.cpp
+        ${SOURCEDIR}/core/FRInt128.cpp
+        ${SOURCEDIR}/core/FRDecimal.cpp
+        ${SOURCEDIR}/core/StringUtils.cpp
+    )
+    target_link_libraries(time_zone_name_test fb-cpp::fb-cpp ${wxWidgets_LIBRARIES} ${FR_LIBS})
+    add_test(NAME time_zone_name_test COMMAND time_zone_name_test)
+endif ()
 
 add_executable(dal_types_test
     ${SOURCEDIR}/engine/db/DalTypesTest.cpp
