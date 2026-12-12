@@ -54,6 +54,7 @@
 #include "gui/AdvancedMessageDialog.h"
 #include "gui/CommandIds.h"
 #include "gui/CommandManager.h"
+#include "gui/controls/CompletionPopup.h"
 #include "gui/controls/ControlUtils.h"
 #include "gui/controls/DataGrid.h"
 #include "gui/controls/DataGridTable.h"
@@ -266,7 +267,7 @@ bool SqlEditorDropTarget::OnDropText(wxCoord, wxCoord, const wxString& text)
 
 // Setup the Scintilla editor
 SqlEditor::SqlEditor(wxWindow *parent, wxWindowID id)
-    : SearchableEditor(parent, id)
+    : SearchableEditor(parent, id), completionPopupM(nullptr)
 {
     /*wxString s;
     if (config().getValue("SqlEditorFont", s) && !s.empty())
@@ -401,7 +402,7 @@ void SqlEditor::OnKeyDown(wxKeyEvent& event)
 
 void SqlEditor::OnContextMenu(wxContextMenuEvent& event)
 {
-    if (AutoCompActive() || CallTipActive())
+    if (isCompletionListActive() || CallTipActive())
         return;
     SetFocus();
 
@@ -438,8 +439,37 @@ void SqlEditor::showCompletionList(int lenEntered, const wxString& words)
 {
     // set this every time, so that a changed preference is used immediately
     const int rows = config().get("AutoCompleteVisibleRows", 5);
+#ifdef __WXMAC__
+    // a popup window would take the focus from the editor on macOS
     AutoCompSetMaxHeight(std::min(std::max(rows, 5), 50));
     AutoCompShow(lenEntered, words);
+#else
+    if (!completionPopupM)
+    {
+        completionPopupM = new CompletionPopup(this);
+        completionPopupM->setResizeHandler([](int newRows, int newWidth)
+        {
+            config().setValue("AutoCompleteVisibleRows", newRows);
+            config().setValue("AutoCompleteListWidth", newWidth);
+        });
+    }
+    completionPopupM->setPreferredSize(rows,
+        config().get("AutoCompleteListWidth", 0));
+    completionPopupM->showList(lenEntered, wxSplit(words, ' ', '\0'));
+#endif
+}
+
+bool SqlEditor::isCompletionListActive()
+{
+    return AutoCompActive() || (completionPopupM && completionPopupM->isActive());
+}
+
+void SqlEditor::cancelCompletionList()
+{
+    if (AutoCompActive())
+        AutoCompCancel();
+    if (completionPopupM)
+        completionPopupM->cancel();
 }
 
 void SqlEditor::OnKillFocus(wxFocusEvent& event)
@@ -447,8 +477,7 @@ void SqlEditor::OnKillFocus(wxFocusEvent& event)
 // Milan: this makes STC crash on Mac (tested on Mavericks and Yosemite with wx3.0.x
 //        because showing autocomplete box makes the edit control use focus)
 #ifndef __WXMAC__
-    if (AutoCompActive())
-        AutoCompCancel();
+    cancelCompletionList();
 #endif
     if (CallTipActive())
         CallTipCancel();
@@ -1663,7 +1692,7 @@ void ExecuteSqlFrame::autoComplete(bool force)
 {
     if (isExecutingM || inParseStatementsM)
         return;
-    if (styled_text_ctrl_sql->AutoCompActive())
+    if (styled_text_ctrl_sql->isCompletionListActive())
         return;
 
     int autoCompleteChars = 1;
@@ -1748,7 +1777,7 @@ void ExecuteSqlFrame::OnKeyDown(wxKeyEvent& event)
 
     if (wxWindow::FindFocus() == styled_text_ctrl_sql)
     {
-        if (!styled_text_ctrl_sql->AutoCompActive())
+        if (!styled_text_ctrl_sql->isCompletionListActive())
         {
             enum { acSpace=0, acTab };
             int acc = acSpace;
@@ -1777,7 +1806,7 @@ void ExecuteSqlFrame::OnKeyDown(wxKeyEvent& event)
         else if (key == WXK_RETURN)
         {
             if (!config().get("AutoCompleteWithEnter", true))
-                styled_text_ctrl_sql->AutoCompCancel();
+                styled_text_ctrl_sql->cancelCompletionList();
         }
     }
     event.Skip();
@@ -4309,8 +4338,8 @@ bool ExecuteSqlFrame::execute(wxString sql, const wxString& terminator,
             executionRunStartedM = false;
         return false;
     }
-    if (styled_text_ctrl_sql->AutoCompActive())
-        styled_text_ctrl_sql->AutoCompCancel();    // remove the list if needed
+    if (styled_text_ctrl_sql->isCompletionListActive())
+        styled_text_ctrl_sql->cancelCompletionList();    // remove the list if needed
     int statsPageIdx = notebook_1->FindPage(notebook_pane_1);
     if (statsPageIdx != wxNOT_FOUND)
         notebook_1->SetSelection(statsPageIdx);
