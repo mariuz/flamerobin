@@ -213,6 +213,9 @@
 		<Unit filename="src/gui/UsernamePasswordDialog.h" />
 		<Unit filename="src/gui/controls/DBHTreeControl.cpp" />
 		<Unit filename="src/gui/controls/DBHTreeControl.h" />
+		<Unit filename="src/gui/controls/CompletionPopup.cpp" />
+		<Unit filename="src/gui/controls/CompletionPopup.h" />
+		<Unit filename="src/gui/controls/CompletionPopupUtils.h" />
 		<Unit filename="src/gui/controls/DataGrid.cpp" />
 		<Unit filename="src/gui/controls/DataGrid.h" />
 		<Unit filename="src/gui/controls/DataGridRowBuffer.cpp" />

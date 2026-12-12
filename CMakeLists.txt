@@ -301,6 +301,7 @@ list(APPEND SOURCE_LIST
         ${SOURCEDIR}/gui/UserDialog.cpp
         ${SOURCEDIR}/gui/UsernamePasswordDialog.cpp
         ${SOURCEDIR}/gui/controls/ControlUtils.cpp
+        ${SOURCEDIR}/gui/controls/CompletionPopup.cpp
         ${SOURCEDIR}/gui/controls/DataGrid.cpp
         ${SOURCEDIR}/gui/controls/DataGridFilterUtils.cpp
         ${SOURCEDIR}/gui/controls/DataGridRowBuffer.cpp
@@ -466,6 +467,8 @@ list(APPEND HEADER_LIST
         ${SOURCEDIR}/gui/UserDialog.h
         ${SOURCEDIR}/gui/UsernamePasswordDialog.h
         ${SOURCEDIR}/gui/controls/ControlUtils.h
+        ${SOURCEDIR}/gui/controls/CompletionPopup.h
+        ${SOURCEDIR}/gui/controls/CompletionPopupUtils.h
         ${SOURCEDIR}/gui/controls/DataGrid.h
         ${SOURCEDIR}/gui/controls/DataGridFilterUtils.h
         ${SOURCEDIR}/gui/controls/DataGridRowBuffer.h
@@ -1285,6 +1288,12 @@ add_executable(execute_routine_dialog_test
 )
 target_link_libraries(execute_routine_dialog_test ${wxWidgets_LIBRARIES} ${FR_LIBS})
 add_test(NAME execute_routine_dialog_test COMMAND execute_routine_dialog_test)
+
+add_executable(completion_popup_test
+    ${SOURCEDIR}/gui/controls/CompletionPopupTest.cpp
+)
+target_link_libraries(completion_popup_test ${wxWidgets_LIBRARIES})
+add_test(NAME completion_popup_test COMMAND completion_popup_test)
 
 add_executable(data_grid_null_sort_test
     ${SOURCEDIR}/gui/controls/DataGridNullSortTest.cpp

@@ -54,9 +54,14 @@ class Database;
 class DataGrid;
 class ExecuteSqlFrame;
 
+class CompletionPopup;
+
 class SqlEditor: public SearchableEditor
 {
 private:
+    // created when it is used for the first time, owned by this window
+    CompletionPopup* completionPopupM;
+
     void setup();
 public:
     SqlEditor(wxWindow *parent, wxWindowID id);
@@ -73,6 +78,8 @@ public:
     // shows the completion list, words are separated by spaces and the first
     // lenEntered characters of the word are already in the text
     void showCompletionList(int lenEntered, const wxString& words);
+    bool isCompletionListActive();
+    void cancelCompletionList();
 
     void OnContextMenu(wxContextMenuEvent& event);
     void OnKeyDown(wxKeyEvent& event);
