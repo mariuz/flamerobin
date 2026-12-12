@@ -1462,6 +1462,27 @@ add_executable(fbcpp_execute_block_test
 target_link_libraries(fbcpp_execute_block_test fb-cpp::fb-cpp ${wxWidgets_LIBRARIES} ${FR_LIBS})
 add_test(NAME fbcpp_execute_block_test COMMAND fbcpp_execute_block_test)
 
+# A lost connection must be an error and not end the program (SIGPIPE, which
+# Windows doesn't have).
+if (NOT WIN32)
+    add_executable(lost_connection_test
+        ${SOURCEDIR}/engine/db/fbcpp/LostConnectionTest.cpp
+        ${SOURCEDIR}/engine/db/DatabaseFactory.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppDatabase.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppTransaction.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppStatement.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppService.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppBlob.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppExtensions.cpp
+        ${SOURCEDIR}/core/FRInt128.cpp
+        ${SOURCEDIR}/core/FRDecimal.cpp
+        ${SOURCEDIR}/core/FRError.cpp
+        ${SOURCEDIR}/core/StringUtils.cpp
+    )
+    target_link_libraries(lost_connection_test fb-cpp::fb-cpp ${wxWidgets_LIBRARIES} ${FR_LIBS})
+    add_test(NAME lost_connection_test COMMAND lost_connection_test)
+endif ()
+
 # Unit and regression test for issue #780 (Current-statement Statistics tab,
 # Statistics History tab, collapsible formatting, and history sync).
 add_executable(stats_output_test
@@ -1606,6 +1627,9 @@ set_tests_properties(
     profiler_test
     PROPERTIES LABELS firebird
 )
+if (NOT WIN32)
+    set_tests_properties(lost_connection_test PROPERTIES LABELS firebird)
+endif ()
 
 endif (BUILD_TESTING)
 

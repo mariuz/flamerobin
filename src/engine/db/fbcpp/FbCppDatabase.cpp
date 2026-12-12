@@ -39,6 +39,9 @@
 #if defined(_MSC_VER) && defined(_DEBUG)
 #include <crtdbg.h>
 #endif
+#ifndef _WIN32
+#include <signal.h>
+#endif
 
 #ifndef isc_dpb_owner
 #define isc_dpb_owner 102
@@ -167,6 +170,24 @@ void FbCppDatabase::shutdownClients()
     clientsM.clear();
 }
 
+// Sending to a connection that the server has closed raises SIGPIPE, which
+// ends the program by default. Firebird only prevents this in its builds for
+// Linux, not for macOS. With the signal ignored send() returns an error, and
+// the client reports it like any other one.
+static void ignoreBrokenPipeSignal()
+{
+#ifndef _WIN32
+    struct sigaction action = {};
+    // keep a handler that somebody else has installed
+    if (sigaction(SIGPIPE, nullptr, &action) == 0
+        && !(action.sa_flags & SA_SIGINFO) && action.sa_handler == SIG_DFL)
+    {
+        action.sa_handler = SIG_IGN;
+        sigaction(SIGPIPE, &action, nullptr);
+    }
+#endif
+}
+
 fbcpp::Client& FbCppDatabase::getClient(const std::string& clientLib)
 {
     std::lock_guard<std::mutex> lock(clientsMutexM);
@@ -175,6 +196,8 @@ fbcpp::Client& FbCppDatabase::getClient(const std::string& clientLib)
     auto it = clientsM.find(clientLib);
     if (it != clientsM.end())
         return it->second;
+
+    ignoreBrokenPipeSignal();
 
 #if FB_CPP_USE_BOOST_DLL != 0
     if (!clientLib.empty())
