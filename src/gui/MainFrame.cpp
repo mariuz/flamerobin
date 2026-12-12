@@ -715,17 +715,21 @@ void MainFrame::OnTreeItemActivate(wxTreeEvent& event)
 
     NodeType nt = m->getType();
 
-    enum { showProperties = 0, showColumnInfo, selectFromOrExecute };
-    int treeActivateAction = showProperties;
+    // these values have to match the options in fr_settings.confdef
+    enum { showProperties = 0, showColumnInfo, selectFromOrExecute,
+        selectFromOrShowProperties };
+    int treeActivateAction = selectFromOrShowProperties;
     config().getValue("OnTreeActivate", treeActivateAction);
 
-    if (treeActivateAction == showColumnInfo && (nt == ntTable
-        || nt == ntSysTable || nt == ntView || nt == ntProcedure || nt == ntFunctionSQL))
+    const bool isRelation = (nt == ntTable || nt == ntSysTable || nt == ntGTT
+        || nt == ntView);
+
+    if (treeActivateAction == showColumnInfo && (isRelation || nt == ntProcedure || nt == ntFunctionSQL))
     {
         m->ensureChildrenLoaded();
     }
-    else if (treeActivateAction == selectFromOrExecute
-        && (nt == ntTable || nt == ntSysTable || nt == ntView))
+    else if (isRelation && (treeActivateAction == selectFromOrExecute
+        || treeActivateAction == selectFromOrShowProperties))
     {
         wxCommandEvent evt(wxEVT_COMMAND_MENU_SELECTED,
             Cmds::Menu_BrowseData);
