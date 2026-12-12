@@ -1506,6 +1506,11 @@ set(METADATA_DB_TEST_SOURCES
 # Regression test for issue #799 (Automatic RDB$DB_KEY in Browse data when table lacks PK/UNIQUE).
 add_executable(browse_data_dbkey_test
     ${SOURCEDIR}/metadata/BrowseDataDbKeyTest.cpp
+    ${SOURCEDIR}/gui/controls/DataGridTable.cpp
+    ${SOURCEDIR}/gui/controls/DataGrid.cpp
+    ${SOURCEDIR}/gui/FRLayoutConfig.cpp
+    ${SOURCEDIR}/gui/FRStyle.cpp
+    ${SOURCEDIR}/gui/FRStyleManager.cpp
     ${SOURCEDIR}/gui/controls/DataGridRows.cpp
     ${SOURCEDIR}/gui/controls/DataGridRowBuffer.cpp
     ${SOURCEDIR}/gui/controls/DataGridFilterUtils.cpp

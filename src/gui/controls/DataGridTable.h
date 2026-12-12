@@ -177,6 +177,9 @@ public:
     void setFetchAllRecords(bool fetchall);
     bool canInsertRows();
     bool canRemoveRow(size_t row);
+    // deletes the records shown in the given grid rows, stops at the first
+    // failure and returns the number of rows that were deleted
+    size_t removeViewRows(const wxArrayInt& viewRows);
 
     void setNullFlag(bool isNull);
 
