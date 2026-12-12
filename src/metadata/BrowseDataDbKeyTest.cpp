@@ -996,7 +996,9 @@ bool runLiveFirebirdTests(const wxString& browseTemplate, const char* serverEnv)
 
     g_useRealFbCppDatabase = true;
 
-    wxString dbFile = wxString::Format("/tmp/fr_issue799_%lu.fdb",
+    const char* envPath = std::getenv("FR_TEST_DB_PATH");
+    const wxString baseDir = wxString::FromUTF8(envPath ? envPath : "/tmp");
+    wxString dbFile = baseDir + wxString::Format("/fr_issue799_%lu.fdb",
         static_cast<unsigned long>(wxGetProcessId()));
     if (wxFileExists(dbFile))
         wxRemoveFile(dbFile);

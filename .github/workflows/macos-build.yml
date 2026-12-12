@@ -76,13 +76,12 @@ jobs:
       run: |
         mkdir -p vcpkg_archives
         cmake -S . -B Build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/Applications \
-              -DCMAKE_TOOLCHAIN_FILE=vcpkg/scripts/buildsystems/vcpkg.cmake -DENABLE_VCPKG=ON \
-              -DBUILD_TESTING=OFF
+              -DCMAKE_TOOLCHAIN_FILE=vcpkg/scripts/buildsystems/vcpkg.cmake -DENABLE_VCPKG=ON
 
     # FlameRobin Compilation
     - name: Build FlameRobin
       run: |
-        cmake --build Build --config Release -j$(sysctl -n hw.ncpu)
+        cmake --build Build --config Release --target flamerobin -j$(sysctl -n hw.ncpu)
 
     # Check where the generated app bundle is
     - name: Locate the compiled app bundle
@@ -108,3 +107,39 @@ jobs:
       with:
         name: flamerobin-macos-${{ env.FLAMEROBIN_VERSION }}
         path: Build/flamerobin.app
+
+    # The tests run last, so that the app bundle is available even if one fails.
+    - name: Build tests
+      run: cmake --build Build --config Release -j$(sysctl -n hw.ncpu)
+
+    - name: Run tests
+      run: ctest --test-dir Build --output-on-failure --no-tests=error --timeout 300
+
+    # Like on Linux, a problem with the Firebird 6 snapshot doesn't fail the build.
+    # The package replaces Firebird 5, creates SYSDBA and starts the server.
+    - name: Install Firebird 6 snapshot
+      id: fb6
+      continue-on-error: true
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        gh release download snapshot-master -R FirebirdSQL/snapshots -p 'Firebird-6*-macos-arm64.pkg' -D firebird6
+        ls firebird6
+        sudo installer -pkg "$(ls firebird6/*.pkg | head -n1)" -target /
+        for i in {1..30}; do
+          nc -z 127.0.0.1 3050 && exit 0
+          sleep 1
+        done
+        echo "Firebird did not start in time."
+        exit 1
+
+    - name: Run tests against Firebird 6 snapshot
+      if: steps.fb6.outcome == 'success'
+      continue-on-error: true
+      env:
+        IBPP_TEST_SERVER: localhost/3050
+      run: |
+        ctest --test-dir Build -L firebird --output-on-failure --no-tests=error --timeout 300 || {
+          echo "::warning::Tests against the Firebird 6 snapshot failed (macOS)"
+          exit 1
+        }
