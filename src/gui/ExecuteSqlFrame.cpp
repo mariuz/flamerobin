@@ -434,6 +434,14 @@ void SqlEditor::OnContextMenu(wxContextMenuEvent& event)
     PopupMenu(&m, calcContextMenuPosition(event.GetPosition(), this));
 }
 
+void SqlEditor::showCompletionList(int lenEntered, const wxString& words)
+{
+    // set this every time, so that a changed preference is used immediately
+    const int rows = config().get("AutoCompleteVisibleRows", 5);
+    AutoCompSetMaxHeight(std::min(std::max(rows, 5), 50));
+    AutoCompShow(lenEntered, words);
+}
+
 void SqlEditor::OnKillFocus(wxFocusEvent& event)
 {
 // Milan: this makes STC crash on Mac (tested on Mavericks and Yosemite with wx3.0.x
@@ -1648,7 +1656,7 @@ void ExecuteSqlFrame::autoCompleteColumns(int pos, int len)
     if (columns.IsEmpty())
         return;
     if (HasWord(styled_text_ctrl_sql->GetTextRange(pos, pos+len), columns))
-        styled_text_ctrl_sql->AutoCompShow(len, columns);
+        styled_text_ctrl_sql->showCompletionList(len, columns);
 }
 
 void ExecuteSqlFrame::autoComplete(bool force)
@@ -1705,7 +1713,7 @@ void ExecuteSqlFrame::autoComplete(bool force)
         // GTK version crashes if nothing matches, so this check must be made for GTK
         // For MSW, it doesn't crash but it flashes on the screen (also not very nice)
         if (HasWord(styled_text_ctrl_sql->GetTextRange(start, pos), combinedList))
-            styled_text_ctrl_sql->AutoCompShow(pos-start, combinedList);
+            styled_text_ctrl_sql->showCompletionList(pos-start, combinedList);
     }
 }
 

@@ -411,6 +411,13 @@
                     <caption>Tab</caption>
             </option>
             </setting>
+            <setting type="int">
+                <caption>Show up to [VALUE] rows in completion list</caption>
+                <key>AutoCompleteVisibleRows</key>
+                <minvalue>5</minvalue>
+                <maxvalue>50</maxvalue>
+                <default>5</default>
+            </setting>
             <setting type="checkbox">
                 <caption>Confirm completion with Enter</caption>
                 <key>AutoCompleteWithEnter</key>
