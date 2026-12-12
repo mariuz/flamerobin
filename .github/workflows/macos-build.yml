@@ -42,7 +42,7 @@ jobs:
       uses: actions/cache@v6
       with:
         path: vcpkg_archives
-        key: ${{ runner.os }}-vcpkg-bin-${{ hashFiles('vcpkg.json') }}
+        key: ${{ runner.os }}-vcpkg-bin-${{ hashFiles('vcpkg.json', 'triplets/arm64-osx.cmake') }}
         restore-keys: |
             ${{ runner.os }}-vcpkg-bin-
 
@@ -114,6 +114,14 @@ jobs:
 
     - name: Run tests
       run: ctest --test-dir Build --output-on-failure --no-tests=error --timeout 300
+
+    # The client in the app has to use the ICU libraries in the app
+    - name: Test time zone names with the client of the app
+      run: |
+        FRAMEWORKS="$PWD/Build/flamerobin.app/Contents/Frameworks"
+        DYLD_PRINT_LIBRARIES=1 ./Build/time_zone_name_test "$(ls "$FRAMEWORKS"/libfbclient*)" > out.txt 2>&1 || { cat out.txt; exit 1; }
+        grep -E "PASSED|FAILED|libicu|libfbclient" out.txt
+        grep -q "$FRAMEWORKS/libicui18n" out.txt
 
     # Like on Linux, a problem with the Firebird 6 snapshot doesn't fail the build.
     # The package replaces Firebird 5, creates SYSDBA and starts the server.
