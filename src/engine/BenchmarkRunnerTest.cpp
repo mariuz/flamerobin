@@ -275,6 +275,16 @@ int main(int argc, char** argv)
                 : "events are delivered or not testable on this server");
         if (!m.eventMs)
             std::cout << "    events: " << m.eventStatus.utf8_str() << "\n";
+        // three million square roots take longer than this on every computer
+        std::cout << "    short calculation: " << m.clientBurstHotMs.value_or(-1.0)
+            << " ms, after a pause: " << m.clientBurstIdleMs.value_or(-1.0) << " ms\n";
+        ok &= fr_test::check(m.clientBurstHotMs && *m.clientBurstHotMs > 0.1
+            && m.clientBurstIdleMs && *m.clientBurstIdleMs > 0.1,
+            "the short calculation on this machine is really measured");
+        std::cout << "    parts:";
+        for (const auto& part : report.parts)
+            std::cout << " " << part.name.utf8_str() << " (" << part.values.size() << ")";
+        std::cout << "\n";
         ok &= fr_test::check(report.parts.size() == 6, "key values of six parts");
         const wxString html = report.toHtml();
         ok &= fr_test::check(html.Contains("id=\"figures\"") && html.Contains("id=\"categories\""),
