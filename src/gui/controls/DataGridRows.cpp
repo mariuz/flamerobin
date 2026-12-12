@@ -2340,6 +2340,8 @@ bool DataGridRows::removeRows(size_t from, size_t count, wxString& stm)
 {
     if (statementTablesM.begin() == statementTablesM.end())
         return false;
+    if (from + count > buffersM.size())     // should never happen
+        return false;
 
     if (deleteFromM == statementTablesM.end())  // only ask for the first time
     {
@@ -2378,20 +2380,8 @@ bool DataGridRows::removeRows(size_t from, size_t count, wxString& stm)
         stm += s + ";";
     }
 
-    std::vector<DataGridRowBuffer*>::iterator i2, it = buffersM.begin();
-    from += count - 1;
-    while (from--)
-    {
-        if (++it == buffersM.end())     // should never happen
-            return false;
-    }
-    while (count--)
-    {
-        i2 = it;
-        if (it != buffersM.begin ())//Prevents it from going before the first one
-          it--;
-        (*i2)->setIsDeleted(true);
-    }
+    for (size_t pos = 0; pos < count; ++pos)
+        buffersM[from + pos]->setIsDeleted(true);
     return true;
 }
 

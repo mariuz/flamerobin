@@ -2849,12 +2849,9 @@ wxArrayInt getSelectedGridRows(DataGrid* grid)
 
 void ExecuteSqlFrame::OnMenuGridDeleteRow(wxCommandEvent& WXUNUSED(event))
 {
-    if (!grid_data->getDataGridTable() || !grid_data->GetNumberRows())
+    DataGridTable* dgt = grid_data->getDataGridTable();
+    if (!dgt || !grid_data->GetNumberRows())
         return;
-
-    // M.B. when this is enabled the grid behaves strange on GTK2 (wx2.8.6)
-    // when deleting multiple items. I didn't test other platforms
-    // grid_data->BeginBatch();
 
     wxArrayInt rows(getSelectedGridRows(grid_data));
     size_t count = rows.GetCount();
@@ -2868,18 +2865,19 @@ void ExecuteSqlFrame::OnMenuGridDeleteRow(wxCommandEvent& WXUNUSED(event))
             return;
     }
 
-    // Since we are not really removing the rows (only changing the color)
-    // we can go from first to last. If we decide to revert to old code
-    // we should go from last to first.
-    for (size_t i = 0; i < rows.GetCount(); i++)
-    {
-        if (grid_data->DeleteRows(rows[i], 1))
-            grid_data->DeselectRow(rows[i]);
-        else
-            break;
-    }
+    if (grid_data->IsCellEditControlEnabled())
+        grid_data->DisableCellEditControl();
 
-    // grid_data->EndBatch();   // see comment for BeginBatch above
+    // The rows are not really removed from the grid (only the color changes).
+    // If deleting fails, keep the remaining rows selected.
+    size_t removed = dgt->removeViewRows(rows);
+    if (removed == count)
+        grid_data->ClearSelection();
+    else
+    {
+        for (size_t i = 0; i < removed; i++)
+            grid_data->DeselectRow(rows[i]);
+    }
 }
 
 void ExecuteSqlFrame::OnMenuGridSetFieldToNULL(wxCommandEvent& WXUNUSED(event))
