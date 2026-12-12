@@ -467,6 +467,7 @@ list(APPEND HEADER_LIST
         ${SOURCEDIR}/gui/UserDialog.h
         ${SOURCEDIR}/gui/UsernamePasswordDialog.h
         ${SOURCEDIR}/gui/controls/ControlUtils.h
+        ${SOURCEDIR}/gui/controls/CompletionListSettings.h
         ${SOURCEDIR}/gui/controls/CompletionPopup.h
         ${SOURCEDIR}/gui/controls/CompletionPopupUtils.h
         ${SOURCEDIR}/gui/controls/DataGrid.h
@@ -1295,6 +1296,20 @@ add_executable(completion_popup_test
 target_link_libraries(completion_popup_test ${wxWidgets_LIBRARIES})
 add_test(NAME completion_popup_test COMMAND completion_popup_test)
 
+# Preference for the number of rows in the completion list (issue #835, PR #842).
+add_executable(completion_list_rows_test
+    ${SOURCEDIR}/gui/controls/CompletionListRowsTest.cpp
+    ${SOURCEDIR}/gui/controls/CompletionPopup.cpp
+    ${SOURCEDIR}/config/Config.cpp
+    ${SOURCEDIR}/core/Observer.cpp
+    ${SOURCEDIR}/core/Subject.cpp
+    ${SOURCEDIR}/core/FRError.cpp
+    ${SOURCEDIR}/sql/TestStringUtils.cpp
+)
+target_compile_definitions(completion_list_rows_test PRIVATE FR_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_link_libraries(completion_list_rows_test ${wxWidgets_LIBRARIES})
+add_test(NAME completion_list_rows_test COMMAND completion_list_rows_test)
+
 add_executable(data_grid_null_sort_test
     ${SOURCEDIR}/gui/controls/DataGridNullSortTest.cpp
     ${SQL_TEST_STUB_SOURCES}
@@ -1544,6 +1559,20 @@ add_executable(isql_launcher_test
 )
 target_link_libraries(isql_launcher_test ${wxWidgets_LIBRARIES} ${FR_LIBS})
 add_test(NAME isql_launcher_test COMMAND isql_launcher_test)
+
+# Tests that use a Firebird server if IBPP_TEST_SERVER is set, run only these
+# with "ctest -L firebird".
+set_tests_properties(
+    benchmark_runner_test
+    browse_data_dbkey_test
+    dal_types_test
+    database_security_status_test
+    dml_returning_test
+    fbcpp_execute_block_test
+    fbcpp_service_test
+    profiler_test
+    PROPERTIES LABELS firebird
+)
 
 endif (BUILD_TESTING)
 

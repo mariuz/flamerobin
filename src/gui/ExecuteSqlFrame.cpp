@@ -54,6 +54,7 @@
 #include "gui/AdvancedMessageDialog.h"
 #include "gui/CommandIds.h"
 #include "gui/CommandManager.h"
+#include "gui/controls/CompletionListSettings.h"
 #include "gui/controls/CompletionPopup.h"
 #include "gui/controls/ControlUtils.h"
 #include "gui/controls/DataGrid.h"
@@ -438,10 +439,10 @@ void SqlEditor::OnContextMenu(wxContextMenuEvent& event)
 void SqlEditor::showCompletionList(int lenEntered, const wxString& words)
 {
     // set this every time, so that a changed preference is used immediately
-    const int rows = config().get("AutoCompleteVisibleRows", 5);
+    const int rows = getCompletionListRows(config());
 #ifdef __WXMAC__
     // a popup window would take the focus from the editor on macOS
-    AutoCompSetMaxHeight(std::min(std::max(rows, 5), 50));
+    AutoCompSetMaxHeight(rows);
     AutoCompShow(lenEntered, words);
 #else
     if (!completionPopupM)
