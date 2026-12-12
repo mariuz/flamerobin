@@ -319,3 +319,10 @@ jobs:
           name: flamerobin-portable-${{ matrix.arch }}
           path: flamerobin-portable-*.zip
 
+    # The tests run last, so that the packages are available even if one fails.
+    # Tests that need a Firebird server skip themselves here, they run on Linux.
+    - name: Build tests
+      run: cmake --build .\${{ matrix.build_dir }} --config Release -j 4
+
+    - name: Run tests
+      run: ctest --test-dir .\${{ matrix.build_dir }} -C Release --output-on-failure --no-tests=error --timeout 300

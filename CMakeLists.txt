@@ -467,6 +467,7 @@ list(APPEND HEADER_LIST
         ${SOURCEDIR}/gui/UserDialog.h
         ${SOURCEDIR}/gui/UsernamePasswordDialog.h
         ${SOURCEDIR}/gui/controls/ControlUtils.h
+        ${SOURCEDIR}/gui/controls/CompletionListSettings.h
         ${SOURCEDIR}/gui/controls/CompletionPopup.h
         ${SOURCEDIR}/gui/controls/CompletionPopupUtils.h
         ${SOURCEDIR}/gui/controls/DataGrid.h
@@ -1294,6 +1295,20 @@ add_executable(completion_popup_test
 )
 target_link_libraries(completion_popup_test ${wxWidgets_LIBRARIES})
 add_test(NAME completion_popup_test COMMAND completion_popup_test)
+
+# Preference for the number of rows in the completion list (issue #835, PR #842).
+add_executable(completion_list_rows_test
+    ${SOURCEDIR}/gui/controls/CompletionListRowsTest.cpp
+    ${SOURCEDIR}/gui/controls/CompletionPopup.cpp
+    ${SOURCEDIR}/config/Config.cpp
+    ${SOURCEDIR}/core/Observer.cpp
+    ${SOURCEDIR}/core/Subject.cpp
+    ${SOURCEDIR}/core/FRError.cpp
+    ${SOURCEDIR}/sql/TestStringUtils.cpp
+)
+target_compile_definitions(completion_list_rows_test PRIVATE FR_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_link_libraries(completion_list_rows_test ${wxWidgets_LIBRARIES})
+add_test(NAME completion_list_rows_test COMMAND completion_list_rows_test)
 
 add_executable(data_grid_null_sort_test
     ${SOURCEDIR}/gui/controls/DataGridNullSortTest.cpp
