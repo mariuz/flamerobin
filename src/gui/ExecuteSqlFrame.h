@@ -102,9 +102,24 @@ public:
     void executeAllStatements(bool autoExecute = false);
 
     virtual bool Show(bool show = TRUE);
+    virtual void SetTitle(const wxString& title) override;
+    virtual void Raise() override;
+    virtual bool Destroy() override;
+    virtual ~ExecuteSqlFrame();
 
     Database* getDatabase() const;
+
+    // SQL editor as a tab of the main window (discussion #841)
+    bool isEmbedded() const { return embeddedM; }
+    wxMenuBar* getEmbeddedMenuBar() const { return embeddedM ? menuBarM : nullptr; }
+    // Called by the main window when the tab is selected
+    void activateEmbedded();
+    // The editor whose tab contains the window, or nullptr
+    static ExecuteSqlFrame* fromWindow(wxWindow* window);
 private:
+    bool embeddedM = false;
+    bool embeddedShownM = false;
+
     void setupStyles();
 
     virtual bool doCanClose();
@@ -411,6 +426,7 @@ protected:
     wxToolBar* toolBarM;
 
     virtual const wxString getName() const;
+    virtual const wxString getStorageName() const;
     virtual void doReadConfigSettings(const wxString& prefix);
     virtual void doWriteConfigSettings(const wxString& prefix) const;
     virtual const wxRect getDefaultRect() const;

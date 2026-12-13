@@ -204,6 +204,7 @@
 		<Unit filename="src/gui/StartupFrame.cpp" />
 		<Unit filename="src/gui/StartupFrame.h" />
 		<Unit filename="src/gui/StyleGuide.cpp" />
+		<Unit filename="src/gui/SqlEditorHost.h" />
 		<Unit filename="src/gui/StyleGuide.h" />
 		<Unit filename="src/gui/TriggerWizardDialog.cpp" />
 		<Unit filename="src/gui/TriggerWizardDialog.h" />

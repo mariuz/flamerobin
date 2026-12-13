@@ -66,6 +66,7 @@
 #include "gui/EditBlobDialog.h"
 #include "gui/ExecuteSql.h"
 #include "gui/ExecuteSqlFrame.h"
+#include "gui/SqlEditorHost.h"
 #include "sql/SqlTokenizer.h"
 #include "engine/db/fbcpp/FbCppDatabase.h"
 #include "engine/db/fbcpp/FbCppTransaction.h"
@@ -595,6 +596,69 @@ public:
     }
 };
 
+// The contents of an SQL editor. In a tab of the main window its parent isn't
+// the ExecuteSqlFrame any more, but the events of its controls still have to
+// reach the frame, as they did when it was the parent (discussion #841).
+class SqlEditorContents: public wxPanel
+{
+public:
+    SqlEditorContents(ExecuteSqlFrame* owner)
+        : wxPanel(owner, wxID_ANY, wxDefaultPosition, wxDefaultSize,
+            wxTAB_TRAVERSAL), ownerM(owner)
+    {
+        Bind(wxEVT_IDLE, &SqlEditorContents::OnIdle, this);
+    }
+
+    ExecuteSqlFrame* getOwner() const { return ownerM; }
+
+protected:
+    virtual bool TryAfter(wxEvent& event) override
+    {
+        if (GetParent() == ownerM || !event.ShouldPropagate())
+            return wxPanel::TryAfter(event);
+
+        // the frame is a top-level window, so events didn't go further
+        // than the frame before, except for the focus change, which the
+        // main window needs to update the menu bar
+        bool handled;
+        {
+            wxPropagateOnce once(event, this);
+            handled = ownerM->GetEventHandler()->ProcessEventLocally(event);
+        }
+        if (event.GetEventType() == wxEVT_CHILD_FOCUS)
+            return wxPanel::TryAfter(event);
+        return handled;
+    }
+
+private:
+    ExecuteSqlFrame* ownerM;
+
+    void OnIdle(wxIdleEvent& event)
+    {
+        // the hidden frame may not get idle events
+        if (GetParent() != ownerM)
+        {
+            wxIdleEvent idle;
+            idle.SetEventObject(ownerM);
+            ownerM->GetEventHandler()->ProcessEventLocally(idle);
+        }
+        event.Skip();
+    }
+};
+
+/* static */
+ExecuteSqlFrame* ExecuteSqlFrame::fromWindow(wxWindow* window)
+{
+    for (; window; window = window->GetParent())
+    {
+        if (SqlEditorContents* contents = dynamic_cast<SqlEditorContents*>(window))
+            return contents->getOwner();
+        if (window->IsTopLevel())
+            break;
+    }
+    return nullptr;
+}
+
 // MB: we don't use the 'parent' parameter here, because of some ugly bugs.
 //     For example, if user clicks the 'drop trigger' link on the trigger
 //     property page, it creates new ExecuteSqlFrame with trigger property
@@ -617,6 +681,7 @@ ExecuteSqlFrame::ExecuteSqlFrame(wxWindow* WXUNUSED(parent), int id,
         Observer(), databaseM(db.get()), databasePtrM(db)
 {
     wxASSERT(db);
+    embeddedM = SqlEditorHost::get() != nullptr;
 
     loadingM = true;
     sashPositionM = 0;
@@ -635,11 +700,11 @@ ExecuteSqlFrame::ExecuteSqlFrame(wxWindow* WXUNUSED(parent), int id,
     timerBlobEditorM.SetOwner(this, TIMER_ID_UPDATE_BLOB);
     timerFilterDebounceM.SetOwner(this, TIMER_ID_FILTER_DEBOUNCE);
 
+    // first, in a tab the toolbar is a child of the contents
+    panel_contents = new SqlEditorContents(this);
+
     buildToolbar(CommandManager::get());
     buildMainMenu(CommandManager::get());
-
-    panel_contents = new wxPanel(this, -1, wxDefaultPosition, wxDefaultSize,
-        wxTAB_TRAVERSAL);
 
     panel_env_banner = new wxPanel(panel_contents, -1);
     wxBoxSizer* sizer_banner = new wxBoxSizer(wxHORIZONTAL);
@@ -766,7 +831,16 @@ ExecuteSqlFrame::ExecuteSqlFrame(wxWindow* WXUNUSED(parent), int id,
     // no wxSTB_SHOW_TIPS: updateConnectionStatus() sets its own tooltip
     // (with the wire encryption), which wx does not allow together with
     // the automatic tooltips for ellipsized fields (issue #831)
-    statusbar_1 = CreateStatusBar(4, wxSTB_DEFAULT_STYLE & ~wxSTB_SHOW_TIPS);
+    if (embeddedM)
+    {
+        // in the tab, above the status bar of the main window
+        wxStatusBar* statusBar = new wxStatusBar(panel_contents,
+            wxID_ANY, wxSTB_DEFAULT_STYLE & ~(wxSTB_SHOW_TIPS | wxSTB_SIZEGRIP));
+        statusBar->SetFieldsCount(4);
+        statusbar_1 = statusBar;
+    }
+    else
+        statusbar_1 = CreateStatusBar(4, wxSTB_DEFAULT_STYLE & ~wxSTB_SHOW_TIPS);
     SetStatusBarPane(-1);
     button_status_cancel = new wxButton(statusbar_1, Cmds::Query_Cancel,
         _("Cancel"), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
@@ -884,7 +958,13 @@ bool ExecuteSqlFrame::isTransactionStarted()
 
 void ExecuteSqlFrame::buildToolbar(CommandManager& cm)
 {
-    toolBarM = CreateToolBar(wxTB_FLAT | wxTB_HORIZONTAL, wxID_ANY);
+    if (embeddedM)
+    {
+        toolBarM = new wxToolBar(panel_contents, wxID_ANY, wxDefaultPosition,
+            wxDefaultSize, wxTB_FLAT | wxTB_HORIZONTAL);
+    }
+    else
+        toolBarM = CreateToolBar(wxTB_FLAT | wxTB_HORIZONTAL, wxID_ANY);
 
     wxSize bmpSize = wxArtProvider::GetSizeHint(wxART_TOOLBAR);
     if (bmpSize == wxDefaultSize)
@@ -1117,7 +1197,9 @@ void ExecuteSqlFrame::buildMainMenu(CommandManager& cm)
     gridMenu->AppendCheckItem(Cmds::DataGrid_Log_changes, _("&Log data changes"));
     menuBarM->Append(gridMenu, _("&Grid"));
 
-    SetMenuBar(menuBarM);
+    // in a tab the main window shows the menu bar while the tab has the focus
+    if (!embeddedM)
+        SetMenuBar(menuBarM);
 
     // logging is always enabled by default
     menuBarM->Check(Cmds::History_EnableLogging, true);
@@ -1171,8 +1253,12 @@ void ExecuteSqlFrame::do_layout()
 {
     // splitter is only control in panel_contents
     wxBoxSizer* sizerContents = new wxBoxSizer(wxVERTICAL);
+    if (embeddedM)
+        sizerContents->Add(toolBarM, 0, wxEXPAND);
     sizerContents->Add(panel_env_banner, 0, wxEXPAND);
     sizerContents->Add(splitter_window_1, 1, wxEXPAND);
+    if (embeddedM)
+        sizerContents->Add(statusbar_1, 0, wxEXPAND);
     panel_contents->SetSizer(sizerContents);
     sizerContents->Fit(this);
     sizerContents->SetSizeHints(this);
@@ -5633,6 +5719,77 @@ const wxString ExecuteSqlFrame::getName() const
     return "ExecuteSqlFrame";
 }
 
+const wxString ExecuteSqlFrame::getStorageName() const
+{
+    // the hidden frame of a tab has no position and size worth keeping
+    return embeddedM ? wxString() : getName();
+}
+
+void ExecuteSqlFrame::SetTitle(const wxString& title)
+{
+    BaseFrame::SetTitle(title);
+    if (!embeddedShownM)
+        return;
+    SqlEditorHost* host = SqlEditorHost::get();
+    if (!host)
+        return;
+
+    wxString label(title);
+    if (label.length() > 40)
+        label = label.Left(37) + "...";
+    wxString tooltip(title);
+    if (databaseM)
+    {
+        label = databaseM->getName_() + ": " + label;
+        tooltip = databaseM->getName_() + ": " + tooltip;
+    }
+    host->setSqlEditorTitle(panel_contents, label, tooltip);
+}
+
+void ExecuteSqlFrame::Raise()
+{
+    if (embeddedShownM)
+    {
+        if (SqlEditorHost* host = SqlEditorHost::get())
+        {
+            host->selectSqlEditor(panel_contents);
+            wxTheApp->GetTopWindow()->Raise();
+            return;
+        }
+    }
+    BaseFrame::Raise();
+}
+
+void ExecuteSqlFrame::activateEmbedded()
+{
+    // check for changes of the file by other programs, as on activation
+    wxActivateEvent event(wxEVT_ACTIVATE, true, GetId());
+    event.SetEventObject(this);
+    GetEventHandler()->ProcessEventLocally(event);
+}
+
+bool ExecuteSqlFrame::Destroy()
+{
+    if (embeddedShownM)
+    {
+        // zoom and sash position, as getStorageName() is empty
+        doWriteConfigSettings(getName());
+        if (SqlEditorHost* host = SqlEditorHost::get())
+            host->removeSqlEditor(this, panel_contents);
+        if (panel_contents->GetParent() != this)
+            panel_contents->Reparent(this);
+        embeddedShownM = false;
+    }
+    return BaseFrame::Destroy();
+}
+
+ExecuteSqlFrame::~ExecuteSqlFrame()
+{
+    // the menu bar of a tab belongs to no frame while the tree has the focus
+    if (embeddedM && menuBarM && !menuBarM->GetFrame())
+        delete menuBarM;
+}
+
 void ExecuteSqlFrame::doReadConfigSettings(const wxString& prefix)
 {
     BaseFrame::doReadConfigSettings(prefix);
@@ -5692,6 +5849,23 @@ void ExecuteSqlFrame::highlightOccurrences(const wxString& word)
 
 bool ExecuteSqlFrame::Show(bool show)
 {
+    if (embeddedM)
+    {
+        SqlEditorHost* host = SqlEditorHost::get();
+        if (!show || !host)
+            return false;
+        if (!embeddedShownM)
+        {
+            embeddedShownM = true;
+            // zoom and sash position, but not the size of the hidden frame
+            doReadConfigSettings(getName());
+            host->addSqlEditor(this, panel_contents);
+            updateFrameTitle();
+        }
+        host->selectSqlEditor(panel_contents);
+        return true;
+    }
+
     bool retval = BaseFrame::Show(show);
     // bug reported 2008-08-19 by Valdir Marcos: status bar position wrong
     // when ExecuteSqlFrame is created in maximized state

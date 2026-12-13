@@ -34,6 +34,7 @@
 
 #include "gui/BaseFrame.h"
 #include "gui/GUIURIHandlerHelper.h"
+#include "gui/SqlEditorHost.h"
 #include "metadata/MetadataClasses.h"
 #include "metadata/MetadataItemURIHandlerHelper.h"
 
@@ -48,7 +49,8 @@ class TemplateProcessor;
 class wxFileName;
 
 class MainFrame: public BaseFrame, private URIHandler,
-    private MetadataItemURIHandlerHelper, private GUIURIHandlerHelper
+    private MetadataItemURIHandlerHelper, private GUIURIHandlerHelper,
+    public SqlEditorHost
 {
 public:
     // menu handling events
@@ -203,6 +205,29 @@ public:
 
     bool openUnregisteredDatabase(const wxString& dbpath);
     bool handleURI(URI& uri);
+
+    // SqlEditorHost: SQL editors as tabs (discussion #841)
+    virtual bool showsSqlEditorsAsTabs() const override;
+    virtual void addSqlEditor(ExecuteSqlFrame* editor, wxWindow* contents) override;
+    virtual void removeSqlEditor(ExecuteSqlFrame* editor, wxWindow* contents) override;
+    virtual void selectSqlEditor(wxWindow* contents) override;
+    virtual void setSqlEditorTitle(wxWindow* contents, const wxString& label,
+        const wxString& tooltip) override;
+private:
+    // read once, the preference takes effect after a restart
+    bool sqlTabsM = false;
+    wxAuiManager auiManagerM;
+    wxAuiNotebook* sqlTabsNotebookM = nullptr;
+    // the editor whose menu bar is shown, or nullptr for the main menus
+    ExecuteSqlFrame* menuEditorM = nullptr;
+    void useMenuBarOf(ExecuteSqlFrame* editor);
+    ExecuteSqlFrame* getSelectedSqlEditor() const;
+    void OnSqlTabClose(wxAuiNotebookEvent& event);
+    void OnSqlTabChanged(wxAuiNotebookEvent& event);
+    void OnChildFocusChanged(wxChildFocusEvent& event);
+    void OnActivateMain(wxActivateEvent& event);
+protected:
+    virtual bool TryBefore(wxEvent& event) override;
 private:
     RootPtr rootM;
     // the results of "Performance Benchmark & Diagnosis" until FlameRobin
