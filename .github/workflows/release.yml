@@ -540,7 +540,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: vcpkg_archives
-          key: ${{ runner.os }}-vcpkg-bin-${{ hashFiles('vcpkg.json') }}
+          key: ${{ runner.os }}-vcpkg-bin-${{ hashFiles('vcpkg.json', 'triplets/arm64-osx.cmake') }}
           restore-keys: |
               ${{ runner.os }}-vcpkg-bin-
 

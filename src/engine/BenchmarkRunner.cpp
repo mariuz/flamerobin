@@ -287,10 +287,12 @@ void verifyAndDrop(const IDatabasePtr& db, const wxString& uniqueName)
 }
 
 // the work done by one local CPU burst; the result is used so that the
-// compiler cannot remove the loop
+// compiler cannot remove the loop, and the first value is volatile, so that
+// it cannot calculate the constant result before the clock is started
 double localCpuBurst()
 {
-    double x = 0.0;
+    volatile double first = 0.0;
+    double x = first;
     for (int i = 1; i <= clientBurstIterations; ++i)
     {
         x += std::sqrt(double(i % 1000 + 1));

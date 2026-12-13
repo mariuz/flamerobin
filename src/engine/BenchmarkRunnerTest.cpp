@@ -243,13 +243,21 @@ int main(int argc, char** argv)
             "the net test inserted all wide rows");
         ok &= fr_test::check(m.system.cpuThreads > 0 && m.system.memoryTotalBytes > 0
             && !m.system.osName.empty(), "hardware and software of this machine");
-        ok &= fr_test::check(m.networkPath && !m.networkPath->serverAddress.empty()
-            && std::any_of(m.serverPorts.begin(), m.serverPorts.end(),
-                [&m](const fr::BenchmarkPortCheck& c)
-                {
-                    return c.port == m.serverPort
-                        && c.state == fr::BenchmarkPortCheck::State::Open;
-                }), "network path and the open port of the server");
+        if (m.connectionKind == fr::BenchmarkConnectionKind::TcpRemote)
+        {
+            ok &= fr_test::check(m.networkPath && !m.networkPath->serverAddress.empty()
+                && std::any_of(m.serverPorts.begin(), m.serverPorts.end(),
+                    [&m](const fr::BenchmarkPortCheck& c)
+                    {
+                        return c.port == m.serverPort
+                            && c.state == fr::BenchmarkPortCheck::State::Open;
+                    }), "network path and the open port of the server");
+        }
+        else    // the server runs on this machine
+        {
+            ok &= fr_test::check(!m.networkPath && m.serverPorts.empty(),
+                "no network path and port check without a network");
+        }
         // Events are only tested with a fixed RemoteAuxPort; the Firebird
         // container of the CI keeps the default 0, and Firebird 3 cannot
         // report it, so the runner skips the test there. Set
@@ -267,6 +275,16 @@ int main(int argc, char** argv)
                 : "events are delivered or not testable on this server");
         if (!m.eventMs)
             std::cout << "    events: " << m.eventStatus.utf8_str() << "\n";
+        // three million square roots take longer than this on every computer
+        std::cout << "    short calculation: " << m.clientBurstHotMs.value_or(-1.0)
+            << " ms, after a pause: " << m.clientBurstIdleMs.value_or(-1.0) << " ms\n";
+        ok &= fr_test::check(m.clientBurstHotMs && *m.clientBurstHotMs > 0.1
+            && m.clientBurstIdleMs && *m.clientBurstIdleMs > 0.1,
+            "the short calculation on this machine is really measured");
+        std::cout << "    parts:";
+        for (const auto& part : report.parts)
+            std::cout << " " << part.name.utf8_str() << " (" << part.values.size() << ")";
+        std::cout << "\n";
         ok &= fr_test::check(report.parts.size() == 6, "key values of six parts");
         const wxString html = report.toHtml();
         ok &= fr_test::check(html.Contains("id=\"figures\"") && html.Contains("id=\"categories\""),

@@ -319,3 +319,52 @@ jobs:
           name: flamerobin-portable-${{ matrix.arch }}
           path: flamerobin-portable-*.zip
 
+    # The tests run last, so that the packages are available even if one fails.
+    # Tests that need a Firebird server skip themselves in "Run tests".
+    - name: Build tests
+      run: cmake --build .\${{ matrix.build_dir }} --config Release -j 4
+
+    - name: Run tests
+      run: ctest --test-dir .\${{ matrix.build_dir }} -C Release --output-on-failure --no-tests=error --timeout 300
+
+    # Like on Linux, a problem with the Firebird 6 snapshot doesn't fail the build.
+    - name: Download Firebird 6 snapshot
+      id: fb6
+      continue-on-error: true
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        gh release download snapshot-master -R FirebirdSQL/snapshots -p "Firebird-6*-windows-${{ matrix.arch }}.zip" -D firebird6-zip
+        if ($LASTEXITCODE -ne 0) { exit 1 }
+        $zip = Get-ChildItem firebird6-zip -Filter *.zip | Select-Object -First 1
+        Write-Host "Firebird 6 snapshot: $($zip.Name)"
+        Expand-Archive -Path $zip.FullName -DestinationPath firebird6 -Force
+
+    - name: Run tests against Firebird 6 snapshot
+      if: steps.fb6.outcome == 'success'
+      continue-on-error: true
+      shell: pwsh
+      run: |
+        $fb = (Resolve-Path firebird6).Path
+        $env:FIREBIRD = $fb
+        $env:PATH = "$fb;$env:PATH"
+        # the ZIP has no SYSDBA user, create it without a server
+        "CREATE USER SYSDBA PASSWORD 'masterkey';" | & "$fb\isql.exe" -q -b -user SYSDBA security.db
+        if ($LASTEXITCODE -ne 0) { Write-Error "SYSDBA was not created"; exit 1 }
+
+        $server = Start-Process -FilePath "$fb\firebird.exe" -ArgumentList "-a" -PassThru
+        $started = $false
+        for ($i = 1; $i -le 30 -and -not $started; $i++) {
+          Start-Sleep -Seconds 1
+          $started = Test-NetConnection 127.0.0.1 -Port 3050 -InformationLevel Quiet -WarningAction SilentlyContinue
+        }
+        if (-not $started) { Write-Error "Firebird did not start in time"; exit 1 }
+
+        $env:IBPP_TEST_SERVER = "localhost/3050"
+        $env:FR_TEST_DB_PATH = "${{ runner.temp }}"
+        ctest --test-dir .\${{ matrix.build_dir }} -C Release -L firebird --output-on-failure --no-tests=error --timeout 300
+        $result = $LASTEXITCODE
+        Stop-Process -Id $server.Id -Force
+        if ($result -ne 0) { Write-Host "::warning::Tests against the Firebird 6 snapshot failed (Windows ${{ matrix.arch }})" }
+        exit $result

@@ -467,6 +467,7 @@ list(APPEND HEADER_LIST
         ${SOURCEDIR}/gui/UserDialog.h
         ${SOURCEDIR}/gui/UsernamePasswordDialog.h
         ${SOURCEDIR}/gui/controls/ControlUtils.h
+        ${SOURCEDIR}/gui/controls/CompletionListSettings.h
         ${SOURCEDIR}/gui/controls/CompletionPopup.h
         ${SOURCEDIR}/gui/controls/CompletionPopupUtils.h
         ${SOURCEDIR}/gui/controls/DataGrid.h
@@ -812,6 +813,18 @@ if (APPLE)
             MACOSX_BUNDLE_ICON_FILE "flamerobin.icns"
             MACOSX_BUNDLE_INFO_STRING "FlameRobin, Copyright 2004-${CURYEAR} FlameRobin Team"
     )
+
+    # The Firebird client of vcpkg is copied into the app, but not the ICU
+    # libraries that it loads at run time. The client of the Firebird package
+    # has its own ones.
+    if (ENABLE_VCPKG AND FBCLIENT_LIBRARY MATCHES "vcpkg_installed")
+        add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+            COMMAND "${CMAKE_SOURCE_DIR}/utils/bundle-macos-icu.sh"
+                "${FBCLIENT_LIBRARY_DIR}"
+                "$<TARGET_BUNDLE_CONTENT_DIR:${PROJECT_NAME}>/Frameworks"
+            VERBATIM
+        )
+    endif ()
 endif (APPLE)
 
 find_package(nlohmann_json CONFIG QUIET)
@@ -989,6 +1002,27 @@ add_executable(fbcpp_client_cache_test
 )
 target_link_libraries(fbcpp_client_cache_test fb-cpp::fb-cpp ${wxWidgets_LIBRARIES} ${FR_LIBS})
 add_test(NAME fbcpp_client_cache_test COMMAND fbcpp_client_cache_test)
+
+# The client must find its ICU libraries. On Windows they come with the
+# Firebird client that is added to the packages, not with the one of vcpkg.
+if (NOT WIN32)
+    add_executable(time_zone_name_test
+        ${SOURCEDIR}/engine/db/fbcpp/TimeZoneNameTest.cpp
+        ${SOURCEDIR}/engine/db/DatabaseFactory.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppDatabase.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppTransaction.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppStatement.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppService.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppBlob.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppExtensions.cpp
+        ${SOURCEDIR}/core/FRError.cpp
+        ${SOURCEDIR}/core/FRInt128.cpp
+        ${SOURCEDIR}/core/FRDecimal.cpp
+        ${SOURCEDIR}/core/StringUtils.cpp
+    )
+    target_link_libraries(time_zone_name_test fb-cpp::fb-cpp ${wxWidgets_LIBRARIES} ${FR_LIBS})
+    add_test(NAME time_zone_name_test COMMAND time_zone_name_test)
+endif ()
 
 add_executable(dal_types_test
     ${SOURCEDIR}/engine/db/DalTypesTest.cpp
@@ -1295,6 +1329,20 @@ add_executable(completion_popup_test
 target_link_libraries(completion_popup_test ${wxWidgets_LIBRARIES})
 add_test(NAME completion_popup_test COMMAND completion_popup_test)
 
+# Preference for the number of rows in the completion list (issue #835, PR #842).
+add_executable(completion_list_rows_test
+    ${SOURCEDIR}/gui/controls/CompletionListRowsTest.cpp
+    ${SOURCEDIR}/gui/controls/CompletionPopup.cpp
+    ${SOURCEDIR}/config/Config.cpp
+    ${SOURCEDIR}/core/Observer.cpp
+    ${SOURCEDIR}/core/Subject.cpp
+    ${SOURCEDIR}/core/FRError.cpp
+    ${SOURCEDIR}/sql/TestStringUtils.cpp
+)
+target_compile_definitions(completion_list_rows_test PRIVATE FR_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_link_libraries(completion_list_rows_test ${wxWidgets_LIBRARIES})
+add_test(NAME completion_list_rows_test COMMAND completion_list_rows_test)
+
 add_executable(data_grid_null_sort_test
     ${SOURCEDIR}/gui/controls/DataGridNullSortTest.cpp
     ${SQL_TEST_STUB_SOURCES}
@@ -1413,6 +1461,27 @@ add_executable(fbcpp_execute_block_test
 )
 target_link_libraries(fbcpp_execute_block_test fb-cpp::fb-cpp ${wxWidgets_LIBRARIES} ${FR_LIBS})
 add_test(NAME fbcpp_execute_block_test COMMAND fbcpp_execute_block_test)
+
+# A lost connection must be an error and not end the program (SIGPIPE, which
+# Windows doesn't have).
+if (NOT WIN32)
+    add_executable(lost_connection_test
+        ${SOURCEDIR}/engine/db/fbcpp/LostConnectionTest.cpp
+        ${SOURCEDIR}/engine/db/DatabaseFactory.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppDatabase.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppTransaction.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppStatement.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppService.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppBlob.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppExtensions.cpp
+        ${SOURCEDIR}/core/FRInt128.cpp
+        ${SOURCEDIR}/core/FRDecimal.cpp
+        ${SOURCEDIR}/core/FRError.cpp
+        ${SOURCEDIR}/core/StringUtils.cpp
+    )
+    target_link_libraries(lost_connection_test fb-cpp::fb-cpp ${wxWidgets_LIBRARIES} ${FR_LIBS})
+    add_test(NAME lost_connection_test COMMAND lost_connection_test)
+endif ()
 
 # Unit and regression test for issue #780 (Current-statement Statistics tab,
 # Statistics History tab, collapsible formatting, and history sync).
@@ -1544,6 +1613,23 @@ add_executable(isql_launcher_test
 )
 target_link_libraries(isql_launcher_test ${wxWidgets_LIBRARIES} ${FR_LIBS})
 add_test(NAME isql_launcher_test COMMAND isql_launcher_test)
+
+# Tests that use a Firebird server if IBPP_TEST_SERVER is set, run only these
+# with "ctest -L firebird".
+set_tests_properties(
+    benchmark_runner_test
+    browse_data_dbkey_test
+    dal_types_test
+    database_security_status_test
+    dml_returning_test
+    fbcpp_execute_block_test
+    fbcpp_service_test
+    profiler_test
+    PROPERTIES LABELS firebird
+)
+if (NOT WIN32)
+    set_tests_properties(lost_connection_test PROPERTIES LABELS firebird)
+endif ()
 
 endif (BUILD_TESTING)
 
