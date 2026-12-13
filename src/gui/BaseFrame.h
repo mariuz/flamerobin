@@ -89,6 +89,9 @@ public:
     virtual ~BaseFrame();
     virtual bool Show(bool show = TRUE);
     virtual bool Destroy();
+    // Whether Destroy() was called; wx deletes the frame at the next idle
+    // time, and it is no longer in getFrames()
+    bool isDestroyed() const;
 
     // Returns whether the frame can be closed, potentially showing
     // confirmation dialogs to the user
