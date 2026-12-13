@@ -36,7 +36,6 @@
 #include <wx/evtloop.h>
 #include <wx/file.h>
 #include <wx/fontdlg.h>
-#include <wx/generic/statusbr.h>
 #include <wx/stopwatch.h>
 #include <wx/tokenzr.h>
 #include <wx/weakref.h>
@@ -834,8 +833,8 @@ ExecuteSqlFrame::ExecuteSqlFrame(wxWindow* WXUNUSED(parent), int id,
     // the automatic tooltips for ellipsized fields (issue #831)
     if (embeddedM)
     {
-        // a native status bar only works at the bottom of a frame
-        wxStatusBarGeneric* statusBar = new wxStatusBarGeneric(panel_contents,
+        // in the tab, above the status bar of the main window
+        wxStatusBar* statusBar = new wxStatusBar(panel_contents,
             wxID_ANY, wxSTB_DEFAULT_STYLE & ~(wxSTB_SHOW_TIPS | wxSTB_SIZEGRIP));
         statusBar->SetFieldsCount(4);
         statusbar_1 = statusBar;

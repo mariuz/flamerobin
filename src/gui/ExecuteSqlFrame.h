@@ -417,7 +417,7 @@ protected:
     StatsOutputCtrl* styled_text_ctrl_stats_history = nullptr;
     wxStaticText* label_stats_history_status = nullptr;
 
-    wxStatusBarBase* statusbar_1;
+    wxStatusBar* statusbar_1;
     wxButton* button_status_cancel = nullptr;
     void positionStatusBarCancelButton();
     void OnStatusBarSize(wxSizeEvent& event);
