@@ -1276,14 +1276,17 @@ void ExecuteSqlFrame::doBeforeDestroy()
     if (grid_data && grid_data->IsCellEditControlEnabled())
         grid_data->EnableCellEditControl(false);
 
+    // make sure that further calls to update() and subjectRemoved() will not
+    // call Close() again: detaching calls subjectRemoved() for the database
+    Database* database = databaseM;
+    databaseM = 0;
+
     // unregister from all observed subjects before saving settings
-    if (databaseM)
-        databaseM->detachObserver(this);
+    if (database)
+        database->detachObserver(this);
     config().detachObserver(this);
     stylerManager().detachObserver(this);
 
-    // make sure that further calls to update() will not call Close() again
-    databaseM = 0;
     databasePtrM.reset();
 }
 
@@ -5529,9 +5532,9 @@ void ExecuteSqlFrame::subjectRemoved(Subject* subject)
 {
     if (subject == databaseM)
     {
+        // databasePtrM keeps the database until the frame is destroyed, it
+        // must not be deleted while it notifies its observers
         databaseM = nullptr;
-        databasePtrM = nullptr;
-
         Close();
     }
 }
