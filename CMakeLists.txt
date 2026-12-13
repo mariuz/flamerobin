@@ -462,6 +462,7 @@ list(APPEND HEADER_LIST
         ${SOURCEDIR}/gui/StatementHistoryDialog.h
         ${SOURCEDIR}/gui/StatsOutputCtrl.h
         ${SOURCEDIR}/gui/StatsOutputModel.h
+        ${SOURCEDIR}/gui/SqlEditorHost.h
         ${SOURCEDIR}/gui/StyleGuide.h
         ${SOURCEDIR}/gui/UpdateChecker.h
         ${SOURCEDIR}/gui/UserDialog.h

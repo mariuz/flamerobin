@@ -167,6 +167,7 @@ MainFrame::MainFrame(wxWindow* parent, int id, const wxString& title,
         databaseMenuFixedItemsM(0)
 {
     wxArtProvider::Push(new ArtProvider);
+    sqlTabsM = config().get("SQLEditorsAsTabs", false);
 
     mainPanelM = new wxPanel(this);
     treeMainM = new DBHTreeControl(mainPanelM, wxDefaultPosition,
@@ -389,6 +390,35 @@ void MainFrame::do_layout()
     searchPanelSizerM->Add(searchPanelM, 0, wxEXPAND);
     mainPanelM->SetSizer(searchPanelSizerM);
 
+    if (sqlTabsM)
+    {
+        // the tree on the left, SQL editors as tabs (discussion #841)
+        sqlTabsNotebookM = new wxAuiNotebook(this, wxID_ANY,
+            wxDefaultPosition, wxDefaultSize,
+            wxAUI_NB_DEFAULT_STYLE | wxAUI_NB_WINDOWLIST_BUTTON
+            | wxAUI_NB_CLOSE_ON_ALL_TABS | wxNO_BORDER);
+        sqlTabsNotebookM->Bind(wxEVT_AUINOTEBOOK_PAGE_CLOSE,
+            &MainFrame::OnSqlTabClose, this);
+        sqlTabsNotebookM->Bind(wxEVT_AUINOTEBOOK_PAGE_CHANGED,
+            &MainFrame::OnSqlTabChanged, this);
+        Bind(wxEVT_CHILD_FOCUS, &MainFrame::OnChildFocusChanged, this);
+        Bind(wxEVT_ACTIVATE, &MainFrame::OnActivateMain, this);
+
+        auiManagerM.SetManagedWindow(this);
+        // wxAUI sizes a dock by the minimum size of its panes, so start
+        // with the wanted width as minimum and lower it afterwards
+        const wxSize treeSize(FromDIP(wxSize(280, 300)));
+        auiManagerM.AddPane(mainPanelM, wxAuiPaneInfo().Name("tree")
+            .Caption(_("Databases")).Left().Layer(1).BestSize(treeSize)
+            .MinSize(treeSize).CloseButton(false).Floatable(false));
+        auiManagerM.AddPane(sqlTabsNotebookM, wxAuiPaneInfo().Name("editors")
+            .CenterPane().PaneBorder(false));
+        auiManagerM.Update();
+        auiManagerM.GetPane("tree").MinSize(FromDIP(wxSize(120, 100)));
+        auiManagerM.Update();
+        return;
+    }
+
     wxBoxSizer* sizerAll = new wxBoxSizer(wxVERTICAL);
     sizerAll->Add(mainPanelM, 1, wxEXPAND, 0);
     SetAutoLayout(true);
@@ -396,8 +426,154 @@ void MainFrame::do_layout()
     Layout();
 }
 
+bool MainFrame::showsSqlEditorsAsTabs() const
+{
+    return sqlTabsNotebookM != nullptr;
+}
+
+void MainFrame::addSqlEditor(ExecuteSqlFrame* editor, wxWindow* contents)
+{
+    if (!sqlTabsNotebookM)
+        return;
+    contents->Reparent(sqlTabsNotebookM);
+    sqlTabsNotebookM->AddPage(contents, editor->GetTitle(), true);
+    // give the tab its size now: some callers execute statements right
+    // away, and the split between editor and results depends on the size
+    sqlTabsNotebookM->SendSizeEvent();
+    contents->Layout();
+    useMenuBarOf(editor);
+}
+
+void MainFrame::removeSqlEditor(ExecuteSqlFrame* editor, wxWindow* contents)
+{
+    if (menuEditorM == editor)
+        useMenuBarOf(nullptr);
+    if (!sqlTabsNotebookM)
+        return;
+    int page = sqlTabsNotebookM->GetPageIndex(contents);
+    if (page != wxNOT_FOUND)
+        sqlTabsNotebookM->RemovePage(page);
+    // the editor of the tab that is selected now
+    if (ExecuteSqlFrame* selected = getSelectedSqlEditor())
+    {
+        if (selected != editor && sqlTabsNotebookM->IsDescendant(FindFocus()))
+            useMenuBarOf(selected);
+    }
+}
+
+void MainFrame::selectSqlEditor(wxWindow* contents)
+{
+    if (!sqlTabsNotebookM)
+        return;
+    int page = sqlTabsNotebookM->GetPageIndex(contents);
+    if (page != wxNOT_FOUND)
+        sqlTabsNotebookM->SetSelection(page);
+}
+
+void MainFrame::setSqlEditorTitle(wxWindow* contents, const wxString& label,
+    const wxString& tooltip)
+{
+    if (!sqlTabsNotebookM)
+        return;
+    int page = sqlTabsNotebookM->GetPageIndex(contents);
+    if (page == wxNOT_FOUND)
+        return;
+    if (sqlTabsNotebookM->GetPageText(page) != label)
+        sqlTabsNotebookM->SetPageText(page, label);
+    if (sqlTabsNotebookM->GetPageToolTip(page) != tooltip)
+        sqlTabsNotebookM->SetPageToolTip(page, tooltip);
+}
+
+ExecuteSqlFrame* MainFrame::getSelectedSqlEditor() const
+{
+    if (!sqlTabsNotebookM)
+        return nullptr;
+    int page = sqlTabsNotebookM->GetSelection();
+    if (page == wxNOT_FOUND)
+        return nullptr;
+    return ExecuteSqlFrame::fromWindow(sqlTabsNotebookM->GetPage(page));
+}
+
+// The menu bar shows the main menus while the tree has the focus, and the
+// menus of an SQL editor while its tab has the focus. So all commands and
+// shortcuts work as in the separate window.
+void MainFrame::useMenuBarOf(ExecuteSqlFrame* editor)
+{
+    if (editor == menuEditorM)
+        return;
+    wxMenuBar* menuBar = editor ? editor->getEmbeddedMenuBar() : menuBarM;
+    if (!menuBar)
+        return;
+    menuEditorM = editor;
+    SetMenuBar(menuBar);
+}
+
+void MainFrame::OnSqlTabClose(wxAuiNotebookEvent& event)
+{
+    // the editor asks to save changes and removes the tab when it closes
+    event.Veto();
+    if (ExecuteSqlFrame* editor = ExecuteSqlFrame::fromWindow(
+        sqlTabsNotebookM->GetPage(event.GetSelection())))
+    {
+        editor->Close();
+    }
+}
+
+void MainFrame::OnSqlTabChanged(wxAuiNotebookEvent& event)
+{
+    if (ExecuteSqlFrame* editor = getSelectedSqlEditor())
+    {
+        useMenuBarOf(editor);
+        editor->activateEmbedded();
+    }
+    event.Skip();
+}
+
+void MainFrame::OnChildFocusChanged(wxChildFocusEvent& event)
+{
+    wxWindow* focus = FindFocus();
+    if (focus && sqlTabsNotebookM->IsDescendant(focus))
+    {
+        ExecuteSqlFrame* editor = ExecuteSqlFrame::fromWindow(focus);
+        useMenuBarOf(editor ? editor : getSelectedSqlEditor());
+    }
+    else if (focus && mainPanelM->IsDescendant(focus))
+        useMenuBarOf(nullptr);
+    event.Skip();
+}
+
+void MainFrame::OnActivateMain(wxActivateEvent& event)
+{
+    if (event.GetActive())
+    {
+        if (ExecuteSqlFrame* editor = getSelectedSqlEditor())
+            editor->activateEmbedded();
+    }
+    event.Skip();
+}
+
+bool MainFrame::TryBefore(wxEvent& event)
+{
+    // commands of the editor's menu bar go to the editor, as they went to its
+    // own window before; events from its controls already went there. Menu
+    // events come from a wxMenu or, for some shortcuts, from the frame.
+    if (menuEditorM && (event.GetEventType() == wxEVT_MENU
+        || event.GetEventType() == wxEVT_UPDATE_UI))
+    {
+        wxWindow* source = wxDynamicCast(event.GetEventObject(), wxWindow);
+        if (!source || source == this)
+        {
+            if (menuEditorM->GetEventHandler()->ProcessEventLocally(event))
+                return true;
+        }
+    }
+    return BaseFrame::TryBefore(event);
+}
+
 const wxRect MainFrame::getDefaultRect() const
 {
+    if (sqlTabsM)
+        return wxRect(-1, -1, 1100, 720);
     return wxRect(-1, -1, 360, 480);
 }
 
@@ -805,6 +981,12 @@ void MainFrame::OnTreeItemActivate(wxTreeEvent& event)
 
 MainFrame::~MainFrame()
 {
+    if (sqlTabsNotebookM)
+        auiManagerM.UnInit();
+    // the editors close before, but if one still shows its menu bar, attach
+    // the main one again, so that each is deleted by its own frame
+    if (menuEditorM)
+        useMenuBarOf(nullptr);
 }
 
 bool MainFrame::doCanClose()
@@ -2702,7 +2884,8 @@ void MainFrame::OnMenuExecuteStatements(wxCommandEvent& WXUNUSED(event))
 
 const wxString MainFrame::getName() const
 {
-    return "MainFrame";
+    // with the SQL editors the window needs another size than the tree alone
+    return sqlTabsM ? "MainFrameWithTabs" : "MainFrame";
 }
 
 void MainFrame::OnMenuUpdateUnRegisterServer(wxUpdateUIEvent& event)
