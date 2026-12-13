@@ -66,6 +66,7 @@
 #include "gui/EditBlobDialog.h"
 #include "gui/ExecuteSql.h"
 #include "gui/ExecuteSqlFrame.h"
+#include "gui/EmbeddedContents.h"
 #include "gui/SqlEditorHost.h"
 #include "sql/SqlTokenizer.h"
 #include "engine/db/fbcpp/FbCppDatabase.h"
@@ -596,54 +597,19 @@ public:
     }
 };
 
-// The contents of an SQL editor. In a tab of the main window its parent isn't
-// the ExecuteSqlFrame any more, but the events of its controls still have to
-// reach the frame, as they did when it was the parent (discussion #841).
-class SqlEditorContents: public wxPanel
+// The contents of an SQL editor, which can be a tab of the main window
+class SqlEditorContents: public EmbeddedContents
 {
 public:
     SqlEditorContents(ExecuteSqlFrame* owner)
-        : wxPanel(owner, wxID_ANY, wxDefaultPosition, wxDefaultSize,
-            wxTAB_TRAVERSAL), ownerM(owner)
+        : EmbeddedContents(owner), editorM(owner)
     {
-        Bind(wxEVT_IDLE, &SqlEditorContents::OnIdle, this);
     }
 
-    ExecuteSqlFrame* getOwner() const { return ownerM; }
-
-protected:
-    virtual bool TryAfter(wxEvent& event) override
-    {
-        if (GetParent() == ownerM || !event.ShouldPropagate())
-            return wxPanel::TryAfter(event);
-
-        // the frame is a top-level window, so events didn't go further
-        // than the frame before, except for the focus change, which the
-        // main window needs to update the menu bar
-        bool handled;
-        {
-            wxPropagateOnce once(event, this);
-            handled = ownerM->GetEventHandler()->ProcessEventLocally(event);
-        }
-        if (event.GetEventType() == wxEVT_CHILD_FOCUS)
-            return wxPanel::TryAfter(event);
-        return handled;
-    }
+    ExecuteSqlFrame* getOwner() const { return editorM; }
 
 private:
-    ExecuteSqlFrame* ownerM;
-
-    void OnIdle(wxIdleEvent& event)
-    {
-        // the hidden frame may not get idle events
-        if (GetParent() != ownerM)
-        {
-            wxIdleEvent idle;
-            idle.SetEventObject(ownerM);
-            ownerM->GetEventHandler()->ProcessEventLocally(idle);
-        }
-        event.Skip();
-    }
+    ExecuteSqlFrame* editorM;
 };
 
 /* static */
@@ -682,6 +648,7 @@ ExecuteSqlFrame::ExecuteSqlFrame(wxWindow* WXUNUSED(parent), int id,
 {
     wxASSERT(db);
     embeddedM = SqlEditorHost::get() != nullptr;
+    canMoveToTabM = embeddedM;
 
     loadingM = true;
     sashPositionM = 0;
@@ -1101,6 +1068,19 @@ void ExecuteSqlFrame::buildMainMenu(CommandManager& cm)
     viewMenu->AppendCheckItem(Cmds::View_SplitView,
         cm.getMainMenuItemText(_("&Split view"), Cmds::View_SplitView));
     viewMenu->AppendSeparator();
+    if (canMoveToTabM)
+    {
+        viewMenu->Append(Cmds::View_MoveToWindow,
+            _("Move to separate &window"));
+        SqlEditorHost* host = SqlEditorHost::get();
+        if (host && host->hasDockablePanes())
+        {
+            // handled by the main window
+            viewMenu->Append(Cmds::Menu_ResetWindowLayout,
+                _("Reset window &layout"));
+        }
+        viewMenu->AppendSeparator();
+    }
     viewMenu->AppendCheckItem(Cmds::View_Wrap_long_lines,
         _("&Wrap long lines"));
     menuBarM->Append(viewMenu, _("&View"));
@@ -1425,6 +1405,7 @@ BEGIN_EVENT_TABLE(ExecuteSqlFrame, wxFrame)
     EVT_MENU(Cmds::View_SplitView, ExecuteSqlFrame::OnMenuSplitView)
     EVT_UPDATE_UI(Cmds::View_SplitView, ExecuteSqlFrame::OnMenuUpdateSplitView)
     EVT_MENU(Cmds::View_Wrap_long_lines, ExecuteSqlFrame::OnMenuToggleWrap)
+    EVT_MENU(Cmds::View_MoveToWindow, ExecuteSqlFrame::OnMenuMoveToWindow)
 
     EVT_MENU(Cmds::Find_Selected_Object,   ExecuteSqlFrame::OnMenuFindSelectedObject)
 
@@ -5766,6 +5747,55 @@ void ExecuteSqlFrame::activateEmbedded()
     wxActivateEvent event(wxEVT_ACTIVATE, true, GetId());
     event.SetEventObject(this);
     GetEventHandler()->ProcessEventLocally(event);
+}
+
+void ExecuteSqlFrame::OnMenuMoveToWindow(wxCommandEvent& WXUNUSED(event))
+{
+    // not while the menu of the menu bar that moves is still handled
+    CallAfter([this]()
+        {
+            if (embeddedM)
+                moveToSeparateWindow();
+            else
+                moveToMainWindow();
+        });
+}
+
+void ExecuteSqlFrame::moveToSeparateWindow()
+{
+    SqlEditorHost* host = SqlEditorHost::get();
+    if (!embeddedShownM || !host)
+        return;
+    // zoom and sash position are read again when the window is shown
+    doWriteConfigSettings(getName());
+    host->removeSqlEditor(this, panel_contents);
+    panel_contents->Reparent(this);
+    // the notebook hides a page that it removes
+    panel_contents->Show();
+    embeddedShownM = false;
+    embeddedM = false;
+    SetMenuBar(menuBarM);
+    menuBarM->SetLabel(Cmds::View_MoveToWindow, _("Move to &main window"));
+    Show();
+    SendSizeEvent();
+    updateFrameTitle();
+    Raise();
+    styled_text_ctrl_sql->SetFocus();
+}
+
+void ExecuteSqlFrame::moveToMainWindow()
+{
+    if (embeddedM || !canMoveToTabM || !SqlEditorHost::get())
+        return;
+    // position and size of the window, zoom and sash position
+    writeConfigSettings();
+    Hide();
+    // the main window shows the menu bar while the tab has the focus
+    SetMenuBar(nullptr);
+    menuBarM->SetLabel(Cmds::View_MoveToWindow, _("Move to separate &window"));
+    embeddedM = true;
+    Show();
+    styled_text_ctrl_sql->SetFocus();
 }
 
 bool ExecuteSqlFrame::Destroy()

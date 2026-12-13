@@ -47,6 +47,8 @@ public:
     virtual void selectSqlEditor(wxWindow* contents) = 0;
     virtual void setSqlEditorTitle(wxWindow* contents, const wxString& label,
         const wxString& tooltip) = 0;
+    // Whether the panes of the main window can be moved and floated
+    virtual bool hasDockablePanes() const = 0;
 
     // The main window, if SQL editors open as tabs in it
     static SqlEditorHost* get()

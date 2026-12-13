@@ -426,6 +426,7 @@ list(APPEND HEADER_LIST
         ${SOURCEDIR}/gui/DataImportDialog.h
         ${SOURCEDIR}/gui/DataGeneratorFrame.h
         ${SOURCEDIR}/gui/EditBlobDialog.h
+        ${SOURCEDIR}/gui/EmbeddedContents.h
         ${SOURCEDIR}/gui/EventWatcherFrame.h
         ${SOURCEDIR}/gui/ExecuteSql.h
         ${SOURCEDIR}/gui/ExecuteSqlFrame.h
@@ -446,6 +447,7 @@ list(APPEND HEADER_LIST
         ${SOURCEDIR}/gui/PreferencesDialog.h
         ${SOURCEDIR}/gui/PreferencesDialogStyle.h
         ${SOURCEDIR}/gui/PrivilegesDialog.h
+        ${SOURCEDIR}/gui/PropertiesPaneHost.h
         ${SOURCEDIR}/gui/ProgressDialog.h
         ${SOURCEDIR}/gui/ReorderFieldsDialog.h
         ${SOURCEDIR}/gui/ReplicationStatusFrame.h
