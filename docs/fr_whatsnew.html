@@ -9,6 +9,34 @@
 http://www.flamerobin.org/bugs.php or https://github.com/mariuz/flamerobin/issues</font><br>
 <br><br>
 <!-- *********************** section starts here ************************ -->
+<font size=+2>Changes in FlameRobin 26.12.10</font><br>
+<br><br>
+
+<font size=+1 color="#AA0000"><B>SQL Editor (#835, #842, #843)</B></font><br>
+<br>
+- <b>More Rows in the Completion List (#842)</b>: New preference under SQL Editor &gt; Code Completion: "Show up to [VALUE] rows in completion list", from 5 to 50. The default stays 5. The value is read each time the list opens, so it also applies to SQL editors that are already open.<br>
+- <b>Resizable Completion List (#843)</b>: The completion list can be resized by dragging its right, bottom or top edge, or the corner. The size is saved and used again later; dragging and the Preferences dialog change the same number of rows. Double-clicking an edge resets it. On macOS the list keeps the row preference but can't be resized yet.<br>
+<br><br>
+
+<font size=+1 color="#AA0000"><B>Data Grid (#836, #838)</B></font><br>
+<br>
+- <b>Delete the Right Records in Sorted or Filtered Grids (#838)</b>: Deleting rows from a sorted or filtered grid could delete other records than the ones shown. The selected rows are now translated to the stored records before anything is deleted. "Delete row(s)" was also added to the context menu of the grid.<br>
+<br><br>
+
+<font size=+1 color="#AA0000"><B>macOS (#848, #850)</B></font><br>
+<br>
+- <b>Time Zone Names (#848)</b>: The app now includes the ICU libraries, which the Firebird client needs for the names of time zones. Before, values WITH TIME ZONE showed GMT* instead of names like Europe/Brussels. The app is larger because of this.<br>
+- <b>A Lost Connection No Longer Closes FlameRobin (#850)</b>: When the server closed the connection, for example after a restart, the next query could end FlameRobin without a message. FlameRobin now ignores the SIGPIPE signal, so the query fails with an error instead. This also applies to Linux.<br>
+<br><br>
+
+<font size=+1 color="#AA0000"><B>Tests (#847)</B></font><br>
+<br>
+- <b>Tests on Windows and macOS</b>: The tests now also run in the Windows (x86 and x64) and macOS builds, also against a Firebird 6 snapshot server.<br>
+<br><br>
+
+<!-- ***************************** section ends here ******************* -->
+
+<!-- *********************** section starts here ************************ -->
 <font size=+2>Changes in FlameRobin 26.12.9</font><br>
 <br><br>
 
