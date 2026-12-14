@@ -77,11 +77,20 @@
                 </setting>
 				
 		
-        <setting type="checkbox">
-            <caption>Open SQL editors as tabs in the main window</caption>
-            <description>The tree is docked on the left and SQL editors open as tabs next to it, instead of in separate windows. Takes effect after a restart.</description>
-            <key>SQLEditorsAsTabs</key>
+        <setting type="radiobox">
+            <caption>Window layout</caption>
+            <description>Where SQL editors and property pages open. With dockable panes, the tree and the property pages can be moved to any side of the main window, stacked or floated, also on another monitor; the layout is saved. Takes effect after a restart.</description>
+            <key>WindowLayout</key>
             <default>0</default>
+            <option>
+                <caption>Separate windows</caption>
+            </option>
+            <option>
+                <caption>SQL editors as tabs in the main window</caption>
+            </option>
+            <option>
+                <caption>Dockable panes, like an IDE</caption>
+            </option>
         </setting>
         <!--
         <setting type="checkbox">
