@@ -1232,7 +1232,7 @@ void DBHTreeItemData::update(Subject*)
         if (!tivObject.getNodeEnabled())
             treeM->SetItemTextColour(id, wxColour(0x080, 0x080, 0x080));
         else
-            treeM->SetItemTextColour(id, wxSystemSettings::GetColour(wxSYS_COLOUR_CAPTIONTEXT));
+            treeM->SetItemTextColour(id, wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT));
         return;
     }
 
@@ -1366,7 +1366,7 @@ void DBHTreeItemData::update(Subject*)
             treeM->SetItemTextColour(id, wxColour(0x080, 0x080, 0x080));
             //treeM->SetItemTextColour(id, wxSYS_COLOUR_GRAYTEXT);
         else
-            treeM->SetItemTextColour(id, wxSystemSettings::GetColour(wxSYS_COLOUR_CAPTIONTEXT));
+            treeM->SetItemTextColour(id, wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT));
 
         return;
     }
