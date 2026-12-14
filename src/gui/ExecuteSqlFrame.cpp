@@ -693,6 +693,7 @@ ExecuteSqlFrame::ExecuteSqlFrame(wxWindow* WXUNUSED(parent), int id,
 
     notebook_1 = new wxNotebook(splitter_window_1, -1, wxDefaultPosition,
         wxDefaultSize, 0);
+    config().attachObserver(this, false);
     stylerManager().attachObserver(this, false);
 
     notebook_pane_1 = new wxPanel(notebook_1, -1);
@@ -1338,10 +1339,20 @@ void ExecuteSqlFrame::doBeforeDestroy()
         executionWorkerM.join();
     }
     // prevent editor from updating the invalid dataset
-    if (grid_data->IsCellEditControlEnabled())
+    if (grid_data && grid_data->IsCellEditControlEnabled())
         grid_data->EnableCellEditControl(false);
-    // make sure that further calls to update() will not call Close() again
+
+    // make sure that further calls to update() and subjectRemoved() will not
+    // call Close() again: detaching calls subjectRemoved() for the database
+    Database* database = databaseM;
     databaseM = 0;
+
+    // unregister from all observed subjects before saving settings
+    if (database)
+        database->detachObserver(this);
+    config().detachObserver(this);
+    stylerManager().detachObserver(this);
+
     databasePtrM.reset();
 }
 
@@ -5556,26 +5567,43 @@ void ExecuteSqlFrame::OnSplitterUnsplit(wxSplitterEvent& WXUNUSED(event))
     }
 }
 
-void ExecuteSqlFrame::update(Subject*)
+void ExecuteSqlFrame::update(Subject* subject)
 {
     if (databaseM && !databaseM->isConnected())
     {
         Close();
         return;
     }
-    updateConnectionStatus();
-    updateEnvironmentBanner();
-    populateConnectionSwitcher();
-    updateStatsHistoryTabVisibility();
-    updateProfilerTabVisibility();
-    setupStyles();
+
+    bool fromDatabase = subject == databaseM;
+    bool fromConfig = subject == &config();
+    bool fromStylerManager = subject == &stylerManager();
+    bool doItAnyway = !fromDatabase && !fromConfig && !fromStylerManager;
+
+
+    if (fromDatabase || doItAnyway)
+        updateConnectionStatus();
+    if (fromDatabase || fromConfig || doItAnyway)
+    {
+        updateEnvironmentBanner();
+        populateConnectionSwitcher();
+        updateStatsHistoryTabVisibility();
+        updateProfilerTabVisibility();
+    }
+    if (fromStylerManager || doItAnyway)
+        setupStyles();
 }
 
 //! closes window if database is removed (unregistered)
 void ExecuteSqlFrame::subjectRemoved(Subject* subject)
 {
     if (subject == databaseM)
+    {
+        // databasePtrM keeps the database until the frame is destroyed, it
+        // must not be deleted while it notifies its observers
+        databaseM = nullptr;
         Close();
+    }
 }
 
 static int CaseUnsensitiveCompare(const wxString& one, const wxString& two)

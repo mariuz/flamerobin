@@ -1332,6 +1332,19 @@ add_executable(completion_popup_test
 target_link_libraries(completion_popup_test ${wxWidgets_LIBRARIES})
 add_test(NAME completion_popup_test COMMAND completion_popup_test)
 
+# A closed frame isn't closed again before wx deletes it.
+add_executable(base_frame_test
+    ${SOURCEDIR}/gui/BaseFrameTest.cpp
+    ${SOURCEDIR}/gui/BaseFrame.cpp
+    ${SOURCEDIR}/config/Config.cpp
+    ${SOURCEDIR}/core/Observer.cpp
+    ${SOURCEDIR}/core/Subject.cpp
+    ${SOURCEDIR}/core/FRError.cpp
+    ${SOURCEDIR}/sql/TestStringUtils.cpp
+)
+target_link_libraries(base_frame_test ${wxWidgets_LIBRARIES})
+add_test(NAME base_frame_test COMMAND base_frame_test)
+
 # Preference for the number of rows in the completion list (issue #835, PR #842).
 add_executable(completion_list_rows_test
     ${SOURCEDIR}/gui/controls/CompletionListRowsTest.cpp

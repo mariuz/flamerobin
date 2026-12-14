@@ -69,8 +69,18 @@ bool BaseFrame::Show(bool show)
 
 bool BaseFrame::Destroy()
 {
+    if (isDestroyed())
+        return wxFrame::Destroy();
     writeConfigSettings();
+    // wx deletes the frame at the next idle time; until then it must not be
+    // closed again, saved again or found by getFrames() or frameFromIdString()
+    frameIdsM.erase(this);
     return wxFrame::Destroy();
+}
+
+bool BaseFrame::isDestroyed() const
+{
+    return frameIdsM.find(const_cast<BaseFrame*>(this)) == frameIdsM.end();
 }
 
 bool BaseFrame::canClose()
@@ -157,7 +167,7 @@ void BaseFrame::writeConfigSettings() const
         it != children.end(); ++it)
     {
         BaseFrame *f = dynamic_cast<BaseFrame *>(*it);
-        if (f)
+        if (f && !f->isDestroyed())
             f->writeConfigSettings();
     }
 
@@ -266,6 +276,10 @@ void BaseFrame::saveAllFrameSettings()
 // event handling
 void BaseFrame::OnClose(wxCloseEvent& event)
 {
+    // already closed, wx deletes it soon: asking again whether it can close
+    // would show its questions again, and doBeforeDestroy() would run twice
+    if (isDestroyed())
+        return;
     if (event.CanVeto() && !doCanClose())
     {
         event.Veto();
