@@ -150,9 +150,9 @@ private:
 #if wxUSE_WEBVIEW
     bool runScript(const wxString& script, wxString* result);
     void restoreState();
-#endif
     void OnPageLoaded(wxWebViewEvent& event);
     void OnScriptMessage(wxWebViewEvent& event);
+#endif
 
     // the last pages that were made: making one without private
     // information takes up to a second

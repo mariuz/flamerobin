@@ -75,6 +75,7 @@ public:
     }
 };
 
+#if wxUSE_WEBVIEW
 // reads the state of the shown report: the scroll position, the checked
 // inputs (the views "Overview / Detailed report" and the opened parts) and
 // the opened <details>, as "y|ids|indexes"; also for Internet Explorer
@@ -136,6 +137,7 @@ wxString getRestoreStateScript(const wxString& state)
         "for (i = 0; i < o.length; i++) { if (d[o[i]]) { d[o[i]].open = true; } } "
         + wxString::Format("window.scrollTo(0, %ld); return 1; })()", top);
 }
+#endif
 
 // an explaining text, quieter than a label, cut with an ellipsis where the
 // dialog is narrow
@@ -579,14 +581,6 @@ void BenchmarkResultsView::OnScriptMessage(wxWebViewEvent& event)
         selectNext(key == "next");
     else if ((key == "close" || key == "open") && onShortcut)
         onShortcut(key == "close" ? 'W' : 'O');
-}
-#else
-void BenchmarkResultsView::OnPageLoaded(wxWebViewEvent& WXUNUSED(event))
-{
-}
-
-void BenchmarkResultsView::OnScriptMessage(wxWebViewEvent& WXUNUSED(event))
-{
 }
 #endif
 
