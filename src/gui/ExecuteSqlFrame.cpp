@@ -1076,7 +1076,6 @@ void ExecuteSqlFrame::buildMainMenu(CommandManager& cm)
         SqlEditorHost* host = SqlEditorHost::get();
         if (host && host->hasDockablePanes())
         {
-            // handled by the main window
             viewMenu->Append(Cmds::Menu_ResetWindowLayout,
                 _("Reset window &layout"));
         }
@@ -1417,6 +1416,7 @@ BEGIN_EVENT_TABLE(ExecuteSqlFrame, wxFrame)
     EVT_UPDATE_UI(Cmds::View_SplitView, ExecuteSqlFrame::OnMenuUpdateSplitView)
     EVT_MENU(Cmds::View_Wrap_long_lines, ExecuteSqlFrame::OnMenuToggleWrap)
     EVT_MENU(Cmds::View_MoveToWindow, ExecuteSqlFrame::OnMenuMoveToWindow)
+    EVT_MENU(Cmds::Menu_ResetWindowLayout, ExecuteSqlFrame::OnMenuResetWindowLayout)
 
     EVT_MENU(Cmds::Find_Selected_Object,   ExecuteSqlFrame::OnMenuFindSelectedObject)
 
@@ -5780,13 +5780,22 @@ void ExecuteSqlFrame::activateEmbedded()
 void ExecuteSqlFrame::OnMenuMoveToWindow(wxCommandEvent& WXUNUSED(event))
 {
     // not while the menu of the menu bar that moves is still handled
-    CallAfter([this]()
+    wxWeakRef<ExecuteSqlFrame> self(this);
+    CallAfter([self]()
         {
-            if (embeddedM)
-                moveToSeparateWindow();
+            if (!self || self->isDestroyed())
+                return;
+            if (self->embeddedM)
+                self->moveToSeparateWindow();
             else
-                moveToMainWindow();
+                self->moveToMainWindow();
         });
+}
+
+void ExecuteSqlFrame::OnMenuResetWindowLayout(wxCommandEvent& WXUNUSED(event))
+{
+    if (SqlEditorHost* host = SqlEditorHost::get())
+        host->resetWindowLayout();
 }
 
 void ExecuteSqlFrame::moveToSeparateWindow()

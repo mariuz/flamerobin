@@ -35,6 +35,7 @@
 #include <wx/filedlg.h>
 #include <wx/platform.h>
 #include <wx/tipwin.h>
+#include <wx/weakref.h>
 #include <wx/wupdlock.h>
 
 #include <list>
@@ -470,7 +471,7 @@ MetadataItemPropertiesFrame::MetadataItemPropertiesFrame(wxWindow* parent,
     else
         sb->SetStatusText(object->getName_());
 
-    if (db && config().get("linksOpenInTabs", true))
+    if (db && (embeddedM || config().get("linksOpenInTabs", true)))
     {
         SetIcon(wxArtProvider::GetIcon(ART_DatabaseConnected,
             wxART_FRAME_ICON));
@@ -564,7 +565,6 @@ void MetadataItemPropertiesFrame::Raise()
         if (PropertiesPaneHost* host = PropertiesPaneHost::get())
         {
             host->showPropertiesPane(contentsM);
-            wxTheApp->GetTopWindow()->Raise();
             return;
         }
     }
@@ -739,12 +739,27 @@ void MetadataItemPropertiesFrame::showPanel(MetadataItemPropertiesPanel* panel,
 
 // when last tab is closed, close the frame
 void MetadataItemPropertiesFrame::OnNotebookPageClose(
-    wxAuiNotebookEvent& WXUNUSED(event))
+    wxAuiNotebookEvent& event)
 {
     // seems that page count returns pages before event not after
     // probably because event can be Vetoed
     if (notebookM->GetPageCount() < 2)
+    {
+        if (embeddedM)
+        {
+            // closing removes the pane and reparents notebookM, not while
+            // notebookM still handles the click on the tab
+            event.Veto();
+            wxWeakRef<MetadataItemPropertiesFrame> self(this);
+            CallAfter([self]()
+                {
+                    if (self && !self->isDestroyed())
+                        self->Close();
+                });
+            return;
+        }
         Close();
+    }
 }
 
 // when last tab is closed, close the frame

@@ -215,6 +215,7 @@ public:
     virtual void setSqlEditorTitle(wxWindow* contents, const wxString& label,
         const wxString& tooltip) override;
     virtual bool hasDockablePanes() const override;
+    virtual void resetWindowLayout() override;
 
     // PropertiesPaneHost: property pages in dockable panes (#841)
     virtual bool showsPropertiesInPanes() const override;

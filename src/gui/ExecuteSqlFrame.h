@@ -125,6 +125,7 @@ private:
     bool embeddedShownM = false;
     bool canMoveToTabM = false;
     void OnMenuMoveToWindow(wxCommandEvent& event);
+    void OnMenuResetWindowLayout(wxCommandEvent& event);
 
     void setupStyles();
 

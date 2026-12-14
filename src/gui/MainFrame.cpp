@@ -418,6 +418,9 @@ void MainFrame::do_layout()
         sqlTabsNotebookM->Bind(wxEVT_AUINOTEBOOK_TAB_RIGHT_UP,
             &MainFrame::OnSqlTabRightUp, this);
         Bind(wxEVT_CHILD_FOCUS, &MainFrame::OnChildFocusChanged, this);
+        // a floating tree has its own top-level frame, where propagation stops
+        mainPanelM->Bind(wxEVT_CHILD_FOCUS,
+            &MainFrame::OnChildFocusChanged, this);
         Bind(wxEVT_ACTIVATE, &MainFrame::OnActivateMain, this);
 
         auiManagerM.SetManagedWindow(this);
@@ -429,7 +432,8 @@ void MainFrame::do_layout()
         // dockable panes it can be moved to any side or floated.
         auiManagerM.AddPane(mainPanelM, wxAuiPaneInfo().Name("tree")
             .Caption(_("Databases")).Left().Layer(1).BestSize(treeSize)
-            .MinSize(treeSize).CloseButton(false).Floatable(dockableM)
+            .MinSize(treeSize).CloseButton(false)
+            .Floatable(dockableM).Movable(dockableM)
             .FloatingSize(FromDIP(wxSize(300, 500))));
         auiManagerM.AddPane(sqlTabsNotebookM, wxAuiPaneInfo().Name("editors")
             .CenterPane().PaneBorder(false));
@@ -516,8 +520,14 @@ bool MainFrame::hasDockablePanes() const
 
 void MainFrame::OnSqlTabRightUp(wxAuiNotebookEvent& event)
 {
+    int page = event.GetSelection();
+    if (!sqlTabsNotebookM || page < 0
+        || static_cast<size_t>(page) >= sqlTabsNotebookM->GetPageCount())
+    {
+        return;
+    }
     ExecuteSqlFrame* editor = ExecuteSqlFrame::fromWindow(
-        sqlTabsNotebookM->GetPage(event.GetSelection()));
+        sqlTabsNotebookM->GetPage(page));
     if (!editor)
         return;
     enum { ID_MoveToWindow = wxID_HIGHEST + 1, ID_Close };
@@ -532,14 +542,14 @@ void MainFrame::OnSqlTabRightUp(wxAuiNotebookEvent& event)
         case ID_MoveToWindow:
             CallAfter([ref]()
                 {
-                    if (ref)
+                    if (ref && !ref->isDestroyed())
                         ref->moveToSeparateWindow();
                 });
             break;
         case ID_Close:
             CallAfter([ref]()
                 {
-                    if (ref)
+                    if (ref && !ref->isDestroyed())
                         ref->Close();
                 });
             break;
@@ -580,18 +590,49 @@ void MainFrame::rememberPropertiesPane(const wxAuiPaneInfo& pane)
 void MainFrame::keepPaneOnScreen(wxAuiPaneInfo& pane) const
 {
     // a floating pane stays on its monitor, unless that is gone
-    if (pane.IsFloating()
-        && wxDisplay::GetFromPoint(pane.floating_pos) == wxNOT_FOUND)
+    if (!pane.IsFloating() || pane.floating_pos == wxDefaultPosition)
+        return;
+    wxSize size = pane.floating_size;
+    if (size.x <= 0 || size.y <= 0)
+        size = FromDIP(wxSize(300, 300));
+    wxRect rc(pane.floating_pos, size);
+    for (unsigned i = 0; i < wxDisplay::GetCount(); ++i)
     {
-        pane.Dock();
+        wxDisplay dsp(i);
+        if (dsp.IsOk() && rc.Intersects(dsp.GetClientArea()))
+        {
+            wxRect ca = dsp.GetClientArea();
+            if (rc.y < ca.y)
+                rc.y = ca.y;
+            if (rc.x + rc.width < ca.x + 50)
+                rc.x = ca.x;
+            if (rc.x > ca.GetRight() - 50)
+                rc.x = ca.GetRight() - rc.width;
+            if (rc.y > ca.GetBottom() - 50)
+                rc.y = ca.GetBottom() - rc.height;
+            pane.FloatingPosition(rc.GetPosition());
+            return;
+        }
     }
+    pane.Dock();
 }
 
 void MainFrame::addPropertiesPane(wxWindow* contents, const wxString& caption)
 {
     if (!hasDockablePanes())
         return;
+    wxAuiPaneInfoArray& panes = auiManagerM.GetAllPanes();
+    for (size_t i = panes.size(); i > 0; --i)
+    {
+        if (isPropertiesPane(panes[i - 1]) && panes[i - 1].IsShown())
+        {
+            rememberPropertiesPane(panes[i - 1]);
+            break;
+        }
+    }
     contents->Reparent(this);
+    // a floating pane has its own top-level frame, where propagation stops
+    contents->Bind(wxEVT_CHILD_FOCUS, &MainFrame::OnChildFocusChanged, this);
     wxAuiPaneInfo info(getDefaultPropertiesPaneInfo());
     if (!propertiesPaneInfoM.empty())
         auiManagerM.LoadPaneInfo(propertiesPaneInfoM, info);
@@ -621,6 +662,7 @@ void MainFrame::addPropertiesPane(wxWindow* contents, const wxString& caption)
 
 void MainFrame::removePropertiesPane(wxWindow* contents)
 {
+    contents->Unbind(wxEVT_CHILD_FOCUS, &MainFrame::OnChildFocusChanged, this);
     wxAuiPaneInfo& pane = auiManagerM.GetPane(contents);
     if (!pane.IsOk())
         return;
@@ -641,6 +683,8 @@ void MainFrame::showPropertiesPane(wxWindow* contents)
     }
     if (pane.IsFloating() && pane.frame)
         pane.frame->Raise();
+    else
+        Raise();
 }
 
 void MainFrame::setPropertiesPaneCaption(wxWindow* contents,
@@ -682,12 +726,13 @@ void MainFrame::OnPaneClose(wxAuiManagerEvent& event)
 void MainFrame::fixPanesAfterLoad()
 {
     wxAuiPaneInfo& tree = auiManagerM.GetPane("tree");
-    tree.Caption(_("Databases")).CloseButton(false).Floatable(true).Show();
+    tree.Caption(_("Databases")).CloseButton(false)
+        .Floatable(true).Movable(true).Show();
     keepPaneOnScreen(tree);
     auiManagerM.GetPane("editors").CenterPane().PaneBorder(false).Show();
 }
 
-void MainFrame::OnMenuResetWindowLayout(wxCommandEvent& WXUNUSED(event))
+void MainFrame::resetWindowLayout()
 {
     if (!hasDockablePanes() || defaultPerspectiveM.empty())
         return;
@@ -695,17 +740,34 @@ void MainFrame::OnMenuResetWindowLayout(wxCommandEvent& WXUNUSED(event))
     fixPanesAfterLoad();
     // loading the layout hides the panes it doesn't know
     propertiesPaneInfoM.clear();
+    const wxSize minSize(FromDIP(wxSize(150, 100)));
+    const wxAuiPaneInfo defaultInfo(getDefaultPropertiesPaneInfo());
+    const wxSize startSize(std::max(minSize.x, defaultInfo.best_size.x),
+        minSize.y);
     int position = 0;
     wxAuiPaneInfoArray& panes = auiManagerM.GetAllPanes();
     for (size_t i = 0; i < panes.size(); ++i)
     {
         if (!isPropertiesPane(panes[i]))
             continue;
-        wxAuiPaneInfo info(getDefaultPropertiesPaneInfo());
         panes[i].Right().Layer(0).Row(0).Position(position++)
-            .BestSize(info.best_size).Dock().Show();
+            .BestSize(defaultInfo.best_size).MinSize(startSize).Dock().Show();
     }
     auiManagerM.Update();
+    if (position > 0)
+    {
+        for (size_t i = 0; i < panes.size(); ++i)
+        {
+            if (isPropertiesPane(panes[i]))
+                panes[i].MinSize(minSize);
+        }
+        auiManagerM.Update();
+    }
+}
+
+void MainFrame::OnMenuResetWindowLayout(wxCommandEvent& WXUNUSED(event))
+{
+    resetWindowLayout();
 }
 
 void MainFrame::doReadConfigSettings(const wxString& prefix)
@@ -733,11 +795,11 @@ void MainFrame::doWriteConfigSettings(const wxString& prefix) const
     MainFrame* self = const_cast<MainFrame*>(this);
     // an open property pane is the latest place for the next one
     wxAuiPaneInfoArray& panes = self->auiManagerM.GetAllPanes();
-    for (size_t i = 0; i < panes.size(); ++i)
+    for (size_t i = panes.size(); i > 0; --i)
     {
-        if (isPropertiesPane(panes[i]) && panes[i].IsShown())
+        if (isPropertiesPane(panes[i - 1]) && panes[i - 1].IsShown())
         {
-            self->rememberPropertiesPane(panes[i]);
+            self->rememberPropertiesPane(panes[i - 1]);
             break;
         }
     }
@@ -773,12 +835,24 @@ void MainFrame::useMenuBarOf(ExecuteSqlFrame* editor)
 
 void MainFrame::OnSqlTabClose(wxAuiNotebookEvent& event)
 {
-    // the editor asks to save changes and removes the tab when it closes
+    // the editor asks to save changes and removes the tab when it closes,
+    // not while the notebook still handles the click on the tab
     event.Veto();
-    if (ExecuteSqlFrame* editor = ExecuteSqlFrame::fromWindow(
-        sqlTabsNotebookM->GetPage(event.GetSelection())))
+    int page = event.GetSelection();
+    if (!sqlTabsNotebookM || page < 0
+        || static_cast<size_t>(page) >= sqlTabsNotebookM->GetPageCount())
     {
-        editor->Close();
+        return;
+    }
+    if (ExecuteSqlFrame* editor = ExecuteSqlFrame::fromWindow(
+        sqlTabsNotebookM->GetPage(page)))
+    {
+        wxWeakRef<ExecuteSqlFrame> ref(editor);
+        CallAfter([ref]()
+            {
+                if (ref && !ref->isDestroyed())
+                    ref->Close();
+            });
     }
 }
 
@@ -800,8 +874,15 @@ void MainFrame::OnChildFocusChanged(wxChildFocusEvent& event)
         ExecuteSqlFrame* editor = ExecuteSqlFrame::fromWindow(focus);
         useMenuBarOf(editor ? editor : getSelectedSqlEditor());
     }
-    else if (focus && mainPanelM->IsDescendant(focus))
-        useMenuBarOf(nullptr);
+    else if (focus)
+    {
+        EmbeddedContents* contents = EmbeddedContents::fromWindow(focus);
+        if (focus == mainPanelM || mainPanelM->IsDescendant(focus)
+            || (contents && contents->isEmbedded()))
+        {
+            useMenuBarOf(nullptr);
+        }
+    }
     event.Skip();
 }
 
@@ -3256,7 +3337,13 @@ void MainFrame::OnSetFocus(wxFocusEvent& event)
 {
     // fix an annoying bug where closing a MetadataItemPropertyFrame does
     // focus the main frame instead of its previously focused control
-    mainPanelM->SetFocus();
+    if (menuEditorM && sqlTabsNotebookM)
+    {
+        if (wxWindow* page = sqlTabsNotebookM->GetCurrentPage())
+            page->SetFocus();
+    }
+    else if (IsDescendant(mainPanelM))
+        mainPanelM->SetFocus();
     event.Skip();
 }
 

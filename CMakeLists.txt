@@ -1345,6 +1345,13 @@ add_executable(base_frame_test
 target_link_libraries(base_frame_test ${wxWidgets_LIBRARIES})
 add_test(NAME base_frame_test COMMAND base_frame_test)
 
+# Event forwarding and host discovery for embedded tabs and dockable panes (#841).
+add_executable(embedded_contents_test
+    ${SOURCEDIR}/gui/EmbeddedContentsTest.cpp
+)
+target_link_libraries(embedded_contents_test ${wxWidgets_LIBRARIES})
+add_test(NAME embedded_contents_test COMMAND embedded_contents_test)
+
 # Preference for the number of rows in the completion list (issue #835, PR #842).
 add_executable(completion_list_rows_test
     ${SOURCEDIR}/gui/controls/CompletionListRowsTest.cpp
