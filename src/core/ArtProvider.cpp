@@ -160,8 +160,16 @@ wxBitmapBundle ArtProvider::CreateBitmapBundle(const wxArtID& id,
         return loadedBundle;
 
     // Map ART IDs to embedded SVGs
-    auto fromSVG = [](const char* svg_data) {
-        return wxBitmapBundle::FromSVG(svg_data, wxSize(16, 16));
+    wxSize defaultSize(16, 16);
+#ifdef __WXGTK3__
+    // a toolbar takes its size from the default size of the bundles, so this
+    // has to follow the hint of the client (24 for a GTK3 toolbar)
+    const wxSize hint = wxArtProvider::GetSizeHint(client);
+    if (hint.x > defaultSize.x && hint.y > defaultSize.y)
+        defaultSize = hint;
+#endif
+    auto fromSVG = [defaultSize](const char* svg_data) {
+        return wxBitmapBundle::FromSVG(svg_data, defaultSize);
     };
 
     // Special case for FlameRobin icon: pick light vs dark SVG variant.

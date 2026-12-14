@@ -32,6 +32,7 @@
 
 #include <wx/artprov.h>
 #include <wx/dataobj.h>
+#include <wx/display.h>
 #include <wx/dnd.h>
 #include <wx/imaglist.h>
 
@@ -207,8 +208,27 @@ public:
     int getImageIndex(const wxArtID& id);
 };
 
+namespace
+{
+// the scale of the screen where the tree images have to follow it, else 1
+double getTreeImageScale()
+{
+#ifdef __WXGTK3__
+    return wxDisplay().GetScaleFactor();
+#else
+    return 1.0;
+#endif
+}
+
+// in logical pixels, as the image list wants it
+int getTreeImageSize()
+{
+    return getTreeImageScale() > 1.0 ? 24 : 16;
+}
+}
+
 DBHTreeImageList::DBHTreeImageList()
-    : wxImageList(16, 16)
+    : wxImageList(getTreeImageSize(), getTreeImageSize())
 {
     addImage(ART_Object);
     addImage(ART_Column);
@@ -289,9 +309,21 @@ void DBHTreeImageList::addImage(const wxArtID& art)
     wxSize size = wxArtProvider::GetSizeHint(wxART_OTHER);
     if (size == wxDefaultSize)
         size = wxSize(16, 16);
-    wxBitmap bmp(wxArtProvider::GetBitmap(art, wxART_OTHER, size));
+    const double scale = getTreeImageScale();
+    wxBitmap bmp;
+    if (scale > 1.0)
+    {
+        // render at the physical size, then say what scale that is
+        const int px = wxRound(getTreeImageSize() * scale);
+        size = wxSize(px, px);
+        bmp = wxArtProvider::GetBitmapBundle(art, wxART_OTHER, size).GetBitmap(size);
+    }
+    else
+        bmp = wxArtProvider::GetBitmap(art, wxART_OTHER, size);
     if (!bmp.IsOk())
         return;
+    if (scale > 1.0)
+        bmp.SetScaleFactor(scale);
     artIdIndicesM[art] = Add(bmp);
 }
 
