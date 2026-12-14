@@ -125,7 +125,9 @@ private:
     wxButton* browserM;
     wxButton* closeM;
     wxWebView* webViewM = nullptr;
+#if wxUSE_WEBVIEW
     std::unique_ptr<BenchmarkReportPage> reportPageM;
+#endif
     wxTextCtrl* textM = nullptr;
     wxString viewNameM;
     bool lockedM = false;
