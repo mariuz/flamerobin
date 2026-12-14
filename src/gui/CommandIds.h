@@ -69,6 +69,7 @@ enum {
     DataGrid_CancelFetchAll,
 
     DataGrid_EditBlob,
+    DataGrid_EditJson,
     DataGrid_ExportBlob,
     DataGrid_ImportBlob,
     DataGrid_Copy_with_header,

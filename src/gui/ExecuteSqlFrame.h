@@ -327,6 +327,8 @@ private:
     void OnMenuUpdateGridDeleteRow(wxUpdateUIEvent& event);
     void OnMenuGridSetFieldToNULL(wxCommandEvent& WXUNUSED(event));
     void OnMenuGridEditBlob(wxCommandEvent& event);
+    void OnMenuGridEditJson(wxCommandEvent& event);
+    void OnMenuUpdateGridCellIsTextBlob(wxUpdateUIEvent& event);
     void OnMenuGridImportBlob(wxCommandEvent& event);
     void OnMenuGridExportBlob(wxCommandEvent& event);
     void OnMenuUpdateGridCellIsBlob(wxUpdateUIEvent& event);
