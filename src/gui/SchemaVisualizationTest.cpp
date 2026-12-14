@@ -55,26 +55,19 @@ int main(int argc, char** argv)
     std::cout << "Test 1: HTML template is not empty..." << std::endl;
     ok = check(!html.IsEmpty(), "HTML template is not empty") && ok;
 
-    // Test 2: Contains correct script type
-    std::cout << "Test 2: Contains text/babel..." << std::endl;
-    ok = check(html.Contains("type=\"text/babel\""), "HTML contains type=\"text/babel\"") && ok;
+    // Test 2: the page holds the schema, so it must load nothing from outside
+    std::cout << "Test 2: No external resources..." << std::endl;
+    ok = check(!html.Contains("https://"), "HTML has no https:// reference") && ok;
+    ok = check(!html.Contains("<script src"), "HTML loads no script file") && ok;
+    ok = check(!html.Contains("<link"), "HTML loads no linked resource") && ok;
 
-    // Test 3: Does NOT contain data-type="module" (prevents file:// CORS security errors)
-    std::cout << "Test 3: Does NOT contain data-type=\"module\"..." << std::endl;
-    ok = check(!html.Contains("data-type=\"module\""), "HTML does not contain data-type=\"module\"") && ok;
+    // Test 3: a name cannot end the script element
+    std::cout << "Test 3: Markup in names is escaped..." << std::endl;
+    ok = check(!fr::getSchemaHtmlTemplate("\"</script>\"").Contains("\"</script>"),
+        "HTML escapes </script> in the JSON") && ok;
 
-    // Test 4: Contains classic runtime preset registration and data-presets attribute
-    std::cout << "Test 4: Contains classic runtime preset registration..." << std::endl;
-    ok = check(html.Contains("Babel.registerPreset(\"react-classic\""), "HTML contains Babel.registerPreset(\"react-classic\")") && ok;
-    ok = check(html.Contains("data-presets=\"react-classic\""), "HTML contains data-presets=\"react-classic\"") && ok;
-
-    // Test 5: Contains comment directives for classic runtime
-    std::cout << "Test 5: Contains jsxRuntime classic comments..." << std::endl;
-    ok = check(html.Contains("@jsxRuntime classic"), "HTML contains @jsxRuntime classic comment") && ok;
-    ok = check(html.Contains("@jsx React.createElement"), "HTML contains @jsx React.createElement comment") && ok;
-
-    // Test 6: Contains the embedded dummy JSON
-    std::cout << "Test 6: Contains embedded JSON schema..." << std::endl;
+    // Test 4: Contains the embedded dummy JSON
+    std::cout << "Test 4: Contains embedded JSON schema..." << std::endl;
     ok = check(html.Contains(dummyJson), "HTML contains embedded JSON schema") && ok;
 
     if (ok)
