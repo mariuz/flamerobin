@@ -97,7 +97,8 @@ wxString getSVGFileName(const wxArtID& id)
 }
 } // namespace
 
-wxBitmapBundle ArtProvider::loadBitmapBundleFromFile(const wxArtID& id)
+wxBitmapBundle ArtProvider::loadBitmapBundleFromFile(const wxArtID& id,
+    const wxSize& defaultSize)
 {
     wxString name = getSVGFileName(id);
 
@@ -109,12 +110,12 @@ wxBitmapBundle ArtProvider::loadBitmapBundleFromFile(const wxArtID& id)
     {
         wxFileName svgDark(config().getImagesPath() + folder + name + "_dark.svg");
         if (svgDark.FileExists())
-            return wxBitmapBundle::FromSVGFile(svgDark.GetFullPath(), wxSize(16, 16));
+            return wxBitmapBundle::FromSVGFile(svgDark.GetFullPath(), defaultSize);
     }
     wxFileName svgName(config().getImagesPath() + folder + name + ".svg");
     if (svgName.FileExists())
     {
-        return wxBitmapBundle::FromSVGFile(svgName.GetFullPath(), wxSize(16, 16));
+        return wxBitmapBundle::FromSVGFile(svgName.GetFullPath(), defaultSize);
     }
 
     if (useClassic)
@@ -123,11 +124,11 @@ wxBitmapBundle ArtProvider::loadBitmapBundleFromFile(const wxArtID& id)
         {
             wxFileName svgDark(config().getImagesPath() + "svg/" + name + "_dark.svg");
             if (svgDark.FileExists())
-                return wxBitmapBundle::FromSVGFile(svgDark.GetFullPath(), wxSize(16, 16));
+                return wxBitmapBundle::FromSVGFile(svgDark.GetFullPath(), defaultSize);
         }
         wxFileName svgName(config().getImagesPath() + "svg/" + name + ".svg");
         if (svgName.FileExists())
-            return wxBitmapBundle::FromSVGFile(svgName.GetFullPath(), wxSize(16, 16));
+            return wxBitmapBundle::FromSVGFile(svgName.GetFullPath(), defaultSize);
     }
 
     // Try traditional multi-size PNGs if SVG is not found
@@ -153,21 +154,29 @@ wxBitmapBundle ArtProvider::loadBitmapBundleFromFile(const wxArtID& id)
 }
 
 wxBitmapBundle ArtProvider::CreateBitmapBundle(const wxArtID& id,
-    const wxArtClient& client, const wxSize& WXUNUSED(size))
+    const wxArtClient& client, const wxSize& size)
 {
-    wxBitmapBundle loadedBundle = loadBitmapBundleFromFile(id);
+    wxSize defaultSize(16, 16);
+    if (size.x > 0 && size.y > 0)
+    {
+        defaultSize = size;
+    }
+    else
+    {
+#ifdef __WXGTK3__
+        // a toolbar takes its size from the default size of the bundles, so this
+        // has to follow the hint of the client (24 for a GTK3 toolbar)
+        const wxSize hint = wxArtProvider::GetSizeHint(client);
+        if (hint.x > defaultSize.x && hint.y > defaultSize.y)
+            defaultSize = hint;
+#endif
+    }
+
+    wxBitmapBundle loadedBundle = loadBitmapBundleFromFile(id, defaultSize);
     if (loadedBundle.IsOk())
         return loadedBundle;
 
     // Map ART IDs to embedded SVGs
-    wxSize defaultSize(16, 16);
-#ifdef __WXGTK3__
-    // a toolbar takes its size from the default size of the bundles, so this
-    // has to follow the hint of the client (24 for a GTK3 toolbar)
-    const wxSize hint = wxArtProvider::GetSizeHint(client);
-    if (hint.x > defaultSize.x && hint.y > defaultSize.y)
-        defaultSize = hint;
-#endif
     auto fromSVG = [defaultSize](const char* svg_data) {
         return wxBitmapBundle::FromSVG(svg_data, defaultSize);
     };
