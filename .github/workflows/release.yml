@@ -604,9 +604,30 @@ jobs:
           submodules: recursive
           fetch-depth: 0
 
+      - name: Restore vcpkg binaries
+        uses: actions/cache@v6
+        with:
+          path: vcpkg_archives
+          key: ${{ runner.os }}-snap-vcpkg-bin-${{ hashFiles('vcpkg.json', 'snap/snapcraft.yaml', 'ports/libmount/**') }}
+          restore-keys: |
+            ${{ runner.os }}-snap-vcpkg-bin-
+            ${{ runner.os }}-vcpkg-bin-
+
+      - name: Prepare vcpkg binary cache directory
+        run: |
+          mkdir -p vcpkg_archives
+          chmod -R a+rwX vcpkg_archives
+
       - name: Build Snap
         uses: snapcore/action-build@v1
         id: build
+
+      - name: Fix vcpkg cache permissions
+        if: always()
+        run: |
+          if [ -d vcpkg_archives ]; then
+            sudo chown -R "$(id -u):$(id -g)" vcpkg_archives
+          fi
 
       - name: Upload Snap Artifact to Release
         uses: softprops/action-gh-release@v3
