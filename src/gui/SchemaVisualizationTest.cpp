@@ -56,18 +56,36 @@ int main(int argc, char** argv)
     ok = check(!html.IsEmpty(), "HTML template is not empty") && ok;
 
     // Test 2: the page holds the schema, so it must load nothing from outside
-    std::cout << "Test 2: No external resources..." << std::endl;
+    std::cout << "Test 2: No external resources and strict CSP..." << std::endl;
     ok = check(!html.Contains("https://"), "HTML has no https:// reference") && ok;
     ok = check(!html.Contains("<script src"), "HTML loads no script file") && ok;
     ok = check(!html.Contains("<link"), "HTML loads no linked resource") && ok;
+    ok = check(html.Contains("Content-Security-Policy") &&
+        html.Contains("default-src 'none'"),
+        "HTML enforces offline Content-Security-Policy") && ok;
 
-    // Test 3: a name cannot end the script element
-    std::cout << "Test 3: Markup in names is escaped..." << std::endl;
-    ok = check(!fr::getSchemaHtmlTemplate("\"</script>\"").Contains("\"</script>"),
-        "HTML escapes </script> in the JSON") && ok;
+    // Test 3: a name cannot end the script element or break JS literals
+    std::cout << "Test 3: Markup and line separators in names are escaped..." << std::endl;
+    const wxString dangerous = wxString::FromUTF8("\"</script><!--\xE2\x80\xA8\xE2\x80\xA9\"");
+    const wxString escapedHtml = fr::getSchemaHtmlTemplate(dangerous);
+    ok = check(!escapedHtml.Contains("\"</script>") && !escapedHtml.Contains("<!--"),
+        "HTML escapes </script> and <!-- in the JSON") && ok;
+    ok = check(escapedHtml.Contains("\\u2028") && escapedHtml.Contains("\\u2029"),
+        "HTML escapes U+2028 and U+2029 in the JSON") && ok;
 
-    // Test 4: Contains the embedded dummy JSON
-    std::cout << "Test 4: Contains embedded JSON schema..." << std::endl;
+    // Test 4: Specificity beats PrintableHtmlWindow's injected html, body !important rules
+    std::cout << "Test 4: Canvas CSS overrides PrintableHtmlWindow padding..." << std::endl;
+    ok = check(html.Contains("html#viz-html, body#viz-body") &&
+        html.Contains("padding:0 !important"),
+        "HTML scopes full-bleed canvas styles with ID specificity + !important") && ok;
+
+    // Test 5: Search filter hides SVG connector paths for hidden tables
+    std::cout << "Test 5: Search filter updates SVG connections..." << std::endl;
+    ok = check(html.Contains("c.path.style.display = (visible.has(c.src) && visible.has(c.ref))"),
+        "HTML hides relationship lines when an endpoint table is filtered out") && ok;
+
+    // Test 6: Contains the embedded dummy JSON
+    std::cout << "Test 6: Contains embedded JSON schema..." << std::endl;
     ok = check(html.Contains(dummyJson), "HTML contains embedded JSON schema") && ok;
 
     if (ok)

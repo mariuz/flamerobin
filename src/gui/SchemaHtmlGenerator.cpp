@@ -30,7 +30,7 @@ namespace fr
 // so it loads nothing from the network and needs no library.
 // (Two literals around the JSON; MSVC limits the length of a single one.)
 static const char* const pageStart = R"HTML(<!DOCTYPE html>
-<html>
+<html id="viz-html">
 <head>
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
@@ -42,9 +42,10 @@ static const char* const pageStart = R"HTML(<!DOCTYPE html>
   body.dark { --bg:#0c101b; --panel:rgba(22,27,38,.96); --border:rgba(255,255,255,.1); --text:#f3f4f6;
           --soft:#d1d5db; --muted:#6b7280; --head:#111827; --hover:rgba(255,255,255,.05); --pk:#facc15;
           --dot:rgba(255,255,255,.08); --line:rgba(156,163,175,.35); }
-  html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; user-select:none;
-          background:var(--bg); color:var(--text);
-          font:12px system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+  html#viz-html, body#viz-body { margin:0 !important; padding:0 !important; width:100%; height:100%;
+          overflow:hidden !important; user-select:none !important;
+          background:var(--bg) !important; color:var(--text) !important;
+          font:12px/normal system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif !important; }
   #canvas { position:absolute; inset:0; cursor:grab;
           background-image:radial-gradient(var(--dot) 1.5px, transparent 1.5px); background-size:24px 24px; }
   #world { position:absolute; left:0; top:0; transform-origin:0 0; }
@@ -82,7 +83,7 @@ static const char* const pageStart = R"HTML(<!DOCTYPE html>
   button:hover { background:var(--hover); }
 </style>
 </head>
-<body>
+<body id="viz-body">
 <div id="canvas"><div id="world"><svg id="links"></svg></div></div>
 <div class="bar" id="about"><b>SCHEMA VISUALIZER</b><span id="dbname"></span><span id="count"></span></div>
 <div class="bar" id="tools">
@@ -136,10 +137,12 @@ links.innerHTML =
 const connections = [];
 dbSchema.tables.forEach(table => (table.foreignKeys || []).forEach(fk => {
     const ref = tables.get(fk.refTable);
+    const refCols = fk.refColumns || [];
     if (!ref) return;
-    fk.columns.forEach((column, i) => {
+    (fk.columns || []).forEach((column, i) => {
+        if (i >= refCols.length) return;
         const from = table.columns.findIndex(c => c.name === column);
-        const to = ref.columns.findIndex(c => c.name === fk.refColumns[i]);
+        const to = ref.columns.findIndex(c => c.name === refCols[i]);
         if (from < 0 || to < 0) return;
         const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
         path.setAttribute('marker-start', 'url(#dot)');
@@ -152,13 +155,22 @@ dbSchema.tables.forEach(table => (table.foreignKeys || []).forEach(fk => {
 function drawLinks() {
     connections.forEach(c => {
         const src = positions[c.src], ref = positions[c.ref];
-        const leftToRight = src.x < ref.x;
-        const x1 = leftToRight ? src.x + cardWidth : src.x;
-        const x2 = leftToRight ? ref.x : ref.x + cardWidth;
         const y1 = src.y + firstRow + c.from * rowHeight + rowHeight / 2;
         const y2 = ref.y + firstRow + c.to * rowHeight + rowHeight / 2;
-        const bend = Math.abs(x2 - x1) * 0.6 * (x2 > x1 ? 1 : -1);
-        c.path.setAttribute('d', `M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`);
+        if (src.x + cardWidth <= ref.x) {
+            const x1 = src.x + cardWidth, x2 = ref.x;
+            const bend = Math.max(40, (x2 - x1) * 0.6);
+            c.path.setAttribute('d', `M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`);
+        } else if (ref.x + cardWidth <= src.x) {
+            const x1 = src.x, x2 = ref.x + cardWidth;
+            const bend = Math.max(40, (x1 - x2) * 0.6);
+            c.path.setAttribute('d', `M ${x1} ${y1} C ${x1 - bend} ${y1}, ${x2 + bend} ${y2}, ${x2} ${y2}`);
+        } else {
+            // Self-referencing FK or cards aligned in the same column: bow out on the right
+            const x1 = src.x + cardWidth, x2 = ref.x + cardWidth;
+            const ctrlX = Math.max(x1, x2) + Math.max(48, Math.min(120, Math.abs(y2 - y1) * 0.35 + 48));
+            c.path.setAttribute('d', `M ${x1} ${y1} C ${ctrlX} ${y1}, ${ctrlX} ${y2}, ${x2} ${y2}`);
+        }
     });
 }
 
@@ -223,6 +235,15 @@ document.addEventListener('mousemove', e => {
 });
 document.addEventListener('mouseup', () => { drag = null; });
 document.documentElement.addEventListener('mouseleave', () => { drag = null; });
+canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+    const next = Math.min(3, Math.max(0.2, zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1)));
+    pan = { x: mx - (mx - pan.x) * (next / zoom), y: my - (my - pan.y) * (next / zoom) };
+    zoom = next;
+    applyView();
+}, { passive: false });
 
 byId('zoomin').onclick = () => { zoom = Math.min(3, zoom + 0.1); applyView(); };
 byId('zoomout').onclick = () => { zoom = Math.max(0.2, zoom - 0.1); applyView(); };
@@ -231,11 +252,19 @@ byId('reset').onclick = () => {
 };
 byId('search').addEventListener('input', e => {
     const s = e.target.value.trim().toLowerCase();
+    const visible = new Set();
     dbSchema.tables.forEach(t => {
         const found = !s || t.name.toLowerCase().includes(s) ||
             t.columns.some(c => c.name.toLowerCase().includes(s));
         cards.get(t.name).style.display = found ? '' : 'none';
+        if (found) visible.add(t.name);
     });
+    connections.forEach(c => {
+        c.path.style.display = (visible.has(c.src) && visible.has(c.ref)) ? '' : 'none';
+    });
+    byId('count').textContent = s
+        ? `${visible.size} / ${dbSchema.tables.length} tables`
+        : `${dbSchema.tables.length} tables`;
 });
 
 document.body.classList.toggle('dark', !!dbSchema.isDark);
@@ -250,9 +279,12 @@ placeCards();
 
 wxString getSchemaHtmlTemplate(const wxString& schemaJson)
 {
-    // a "<" in a name must not be able to end the script element
+    // Escape "<" so a name cannot end the <script> element, plus U+2028/U+2029
+    // line separators for older embedded JS engines.
     wxString json(schemaJson);
     json.Replace("<", "\\u003c");
+    json.Replace(wxString::FromUTF8("\xE2\x80\xA8"), "\\u2028");
+    json.Replace(wxString::FromUTF8("\xE2\x80\xA9"), "\\u2029");
     return wxString::FromUTF8(pageStart) + json + wxString::FromUTF8(pageEnd);
 }
 
