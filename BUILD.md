@@ -198,7 +198,7 @@ HiDPI screens.
 
 ```bash
 sudo zypper install git cmake ninja gcc-c++ patch gtk3-devel boost-devel \
-    libboost_filesystem-devel wxGTK3-3_2-devel
+    libboost_filesystem-devel nlohmann_json-devel wxGTK3-3_2-devel
 ```
 
 `wxGTK3-3_2-devel` conflicts with `wxWidgets-3_2-devel`; if the latter is
