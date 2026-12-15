@@ -64,6 +64,9 @@
 #include "gui/MetadataItemPropertiesFrame.h"
 #include "gui/ProgressDialog.h"
 #include "gui/EditBlobDialog.h"
+#include "core/JsonExpressionHelper.h"
+#include "engine/db/IBlob.h"
+#include "gui/JsonFieldEditorDialog.h"
 #include "gui/ExecuteSql.h"
 #include "gui/ExecuteSqlFrame.h"
 #include "gui/EmbeddedContents.h"
@@ -1154,6 +1157,7 @@ void ExecuteSqlFrame::buildMainMenu(CommandManager& cm)
     gridMenu->Append(Cmds::DataGrid_Copy_as_upins, _("Copy as update insert statements"));
     gridMenu->AppendSeparator();
     gridMenu->Append(Cmds::DataGrid_EditBlob, _("Edit BLOB..."));
+    gridMenu->Append(Cmds::DataGrid_EditJson, _("Edit as JSON..."));
     gridMenu->Append(Cmds::DataGrid_ImportBlob, _("Import BLOB from file..."));
     gridMenu->Append(Cmds::DataGrid_ExportBlob, _("Save BLOB to file..."));
     gridMenu->AppendSeparator();
@@ -1468,6 +1472,7 @@ BEGIN_EVENT_TABLE(ExecuteSqlFrame, wxFrame)
     EVT_MENU(Cmds::DataGrid_Copy_as_update,  ExecuteSqlFrame::OnMenuGridCopyAsUpdate)
     EVT_MENU(Cmds::DataGrid_Copy_as_upins,   ExecuteSqlFrame::OnMenuGridCopyAsUpdateInsert)
     EVT_MENU(Cmds::DataGrid_EditBlob,        ExecuteSqlFrame::OnMenuGridEditBlob)
+    EVT_MENU(Cmds::DataGrid_EditJson,        ExecuteSqlFrame::OnMenuGridEditJson)
     EVT_MENU(Cmds::DataGrid_ImportBlob,      ExecuteSqlFrame::OnMenuGridImportBlob)
     EVT_MENU(Cmds::DataGrid_ExportBlob,      ExecuteSqlFrame::OnMenuGridExportBlob)
     EVT_MENU(Cmds::DataGrid_Save_as_html,    ExecuteSqlFrame::OnMenuGridSaveAsHtml)
@@ -1492,6 +1497,7 @@ BEGIN_EVENT_TABLE(ExecuteSqlFrame, wxFrame)
     EVT_UPDATE_UI(Cmds::DataGrid_Copy_as_insert, ExecuteSqlFrame::OnMenuUpdateGridHasData)
     EVT_UPDATE_UI(Cmds::DataGrid_Copy_as_update, ExecuteSqlFrame::OnMenuUpdateGridHasData)
     EVT_UPDATE_UI(Cmds::DataGrid_EditBlob,       ExecuteSqlFrame::OnMenuUpdateGridCellIsBlob)
+    EVT_UPDATE_UI(Cmds::DataGrid_EditJson,       ExecuteSqlFrame::OnMenuUpdateGridCellIsTextBlob)
     EVT_UPDATE_UI(Cmds::DataGrid_ImportBlob,     ExecuteSqlFrame::OnMenuUpdateGridCellIsBlob)
     EVT_UPDATE_UI(Cmds::DataGrid_ExportBlob,     ExecuteSqlFrame::OnMenuUpdateGridCellIsBlob)
     EVT_UPDATE_UI(Cmds::DataGrid_Export_data,    ExecuteSqlFrame::OnMenuUpdateGridHasData)
@@ -2820,6 +2826,109 @@ void ExecuteSqlFrame::OnMenuUpdateGridCellIsBlob(wxUpdateUIEvent& event)
     DataGridTable* dgt = grid_data->getDataGridTable();
     event.Enable(dgt && grid_data->GetNumberRows() &&
         dgt->isBlobColumn(grid_data->GetGridCursorCol()));
+}
+
+void ExecuteSqlFrame::OnMenuUpdateGridCellIsTextBlob(wxUpdateUIEvent& event)
+{
+    DataGridTable* dgt = grid_data->getDataGridTable();
+    bool isTextual = false;
+    event.Enable(dgt && grid_data->GetNumberRows()
+        && dgt->isBlobColumn(grid_data->GetGridCursorCol(), &isTextual)
+        && isTextual);
+}
+
+void ExecuteSqlFrame::OnMenuGridEditJson(wxCommandEvent& WXUNUSED(event))
+{
+    DataGridTable* dgt = grid_data->getDataGridTable();
+    if (!dgt || !grid_data->GetNumberRows())
+        return;
+    const int row = grid_data->GetGridCursorRow();
+    const int col = grid_data->GetGridCursorCol();
+    bool isTextual = false;
+    if (!dgt->isBlobColumn(col, &isTextual) || !isTextual)
+        return;
+    // the BLOB editor may hold an unsaved change of the same cell
+    closeBlobEditor(true);
+
+    std::string data;
+    try
+    {
+        fr::IBlobPtr blob = dgt->getBlob(row, col, false);
+        if (blob)
+        {
+            blob->open();
+            char buffer[32768];
+            int size;
+            while ((size = blob->read(buffer, sizeof(buffer))) > 0)
+                data.append(buffer, static_cast<size_t>(size));
+            blob->close();
+        }
+    }
+    catch (const std::exception& e)
+    {
+        wxMessageBox(wxString::FromUTF8(e.what()),
+            _("Error reading BLOB"), wxOK | wxICON_ERROR, this);
+        return;
+    }
+
+    wxMBConv* converter = databaseM->getCharsetConverter();
+    wxMBConv& conv = converter ? *converter : *wxConvCurrent;
+    wxString original(data.data(), conv, data.size());
+    if (original.empty() && !data.empty())
+        original = wxString::FromUTF8(data.data(), data.size());
+
+    const bool readOnly = dgt->isReadonlyColumn(col);
+    JsonFieldEditorDialog dialog(this, dgt->GetColLabelValue(col),
+        original, readOnly);
+    while (true)
+    {
+        if (dialog.ShowModal() != wxID_OK || readOnly)
+            return;
+        const wxString text = dialog.getJsonText();
+        if (text == original)
+            return;
+        wxString error;
+        if (!text.empty() && !JsonExpressionHelper::validateJson(text, error))
+        {
+            if (wxMessageBox(_("This is not valid JSON:") + "\n" + error + "\n\n"
+                + _("Save it anyway?"), _("Invalid JSON"),
+                wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, this) != wxYES)
+            {
+                continue;
+            }
+        }
+
+        const std::string out = wx2std(text, converter);
+        if (!text.empty() && out.empty())
+        {
+            wxMessageBox(
+                _("The JSON text contains characters that cannot be encoded in the database connection character set."),
+                _("Character set conversion error"), wxOK | wxICON_ERROR, this);
+            continue;
+        }
+
+        try
+        {
+            DataGridRowsBlob rowsBlob = dgt->setBlobPrepare(row, col);
+            if (!rowsBlob.blob)
+                return;
+            rowsBlob.blob->create();
+            for (size_t pos = 0; pos < out.size(); pos += 32000)
+            {
+                rowsBlob.blob->write(out.data() + pos,
+                    static_cast<int>(std::min<size_t>(32000, out.size() - pos)));
+            }
+            rowsBlob.blob->close();
+            dgt->setBlob(rowsBlob);
+            grid_data->refreshAndInvalidateAttributes();
+            return;
+        }
+        catch (const std::exception& e)
+        {
+            wxMessageBox(wxString::FromUTF8(e.what()),
+                _("Error saving JSON BLOB"), wxOK | wxICON_ERROR, this);
+        }
+    }
 }
 
 void ExecuteSqlFrame::closeBlobEditor(bool saveBlobValue)

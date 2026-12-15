@@ -33,48 +33,50 @@
 BEGIN_EVENT_TABLE(JsonFieldEditorDialog, BaseDialog)
     EVT_BUTTON(JsonFieldEditorDialog::ID_button_format, JsonFieldEditorDialog::OnFormatClick)
     EVT_BUTTON(JsonFieldEditorDialog::ID_button_validate, JsonFieldEditorDialog::OnValidateClick)
-    EVT_TEXT(JsonFieldEditorDialog::ID_textctrl_json, JsonFieldEditorDialog::OnControlChange)
     EVT_TEXT(JsonFieldEditorDialog::ID_textctrl_path, JsonFieldEditorDialog::OnControlChange)
     EVT_CHOICE(JsonFieldEditorDialog::ID_choice_expr_type, JsonFieldEditorDialog::OnControlChange)
 END_EVENT_TABLE()
 
-JsonFieldEditorDialog::JsonFieldEditorDialog(wxWindow* parent, const wxString& columnName, const wxString& initialJson)
+JsonFieldEditorDialog::JsonFieldEditorDialog(wxWindow* parent,
+    const wxString& columnName, const wxString& initialJson, bool readOnly)
     : BaseDialog(parent, -1, _("JSON & Document Field Editor")),
-      columnNameM(columnName)
+      columnNameM(columnName), readOnlyM(readOnly)
 {
     createControls();
     layoutControls();
     setControlsProperties();
     if (!initialJson.IsEmpty())
-        textctrl_json->SetValue(initialJson);
+        textctrl_json->ChangeValue(initialJson);
     updateExpressionPreview();
 }
 
 void JsonFieldEditorDialog::createControls()
 {
-    label_editor = new wxStaticText(this, wxID_ANY, _("JSON Document Editor:"));
-    textctrl_json = new wxTextCtrl(this, ID_textctrl_json, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE);
+    label_editor = new wxStaticText(getControlsPanel(), wxID_ANY, _("JSON Document Editor:"));
+    textctrl_json = new wxTextCtrl(getControlsPanel(), ID_textctrl_json, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE);
+    textctrl_json->SetMinSize(FromDIP(wxSize(600, 320)));
 
-    button_format = new wxButton(this, ID_button_format, _("Format JSON"));
-    button_validate = new wxButton(this, ID_button_validate, _("Validate JSON"));
-    label_status = new wxStaticText(this, wxID_ANY, _("Status: Ready"));
+    button_format = new wxButton(getControlsPanel(), ID_button_format, _("Format JSON"));
+    button_validate = new wxButton(getControlsPanel(), ID_button_validate, _("Validate JSON"));
+    label_status = new wxStaticText(getControlsPanel(), wxID_ANY, _("Status: Ready"));
 
-    label_path = new wxStaticText(this, wxID_ANY, _("JSON Path Expression:"));
-    textctrl_path = new wxTextCtrl(this, ID_textctrl_path, "$.id");
+    label_path = new wxStaticText(getControlsPanel(), wxID_ANY, _("JSON Path Expression:"));
+    textctrl_path = new wxTextCtrl(getControlsPanel(), ID_textctrl_path, "$.id");
 
-    label_expr_type = new wxStaticText(this, wxID_ANY, _("Firebird 6 Expression:"));
+    label_expr_type = new wxStaticText(getControlsPanel(), wxID_ANY, _("Firebird 6 Expression:"));
     wxArrayString exprChoices;
     exprChoices.Add("JSON_VALUE");
     exprChoices.Add("JSON_QUERY");
     exprChoices.Add("JSON_EXISTS");
-    choice_expr_type = new wxChoice(this, ID_choice_expr_type, wxDefaultPosition, wxDefaultSize, exprChoices);
+    choice_expr_type = new wxChoice(getControlsPanel(), ID_choice_expr_type, wxDefaultPosition, wxDefaultSize, exprChoices);
     choice_expr_type->SetSelection(0);
 
-    label_expr_preview = new wxStaticText(this, wxID_ANY, _("Generated SQL Expression:"));
-    textctrl_expr_preview = new wxTextCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_READONLY);
+    label_expr_preview = new wxStaticText(getControlsPanel(), wxID_ANY, _("Generated SQL Expression:"));
+    textctrl_expr_preview = new wxTextCtrl(getControlsPanel(), wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_READONLY);
 
-    button_ok = new wxButton(this, wxID_OK, _("Save"));
-    button_cancel = new wxButton(this, wxID_CANCEL, _("Cancel"));
+    button_ok = new wxButton(getControlsPanel(), wxID_OK, _("Save"));
+    button_cancel = new wxButton(getControlsPanel(), wxID_CANCEL,
+        readOnlyM ? _("Close") : _("Cancel"));
 }
 
 void JsonFieldEditorDialog::layoutControls()
@@ -112,7 +114,17 @@ void JsonFieldEditorDialog::layoutControls()
 
 void JsonFieldEditorDialog::setControlsProperties()
 {
-    button_ok->SetDefault();
+    if (readOnlyM)
+    {
+        textctrl_json->SetEditable(false);
+        button_ok->Enable(false);
+        button_cancel->SetDefault();
+        label_status->SetLabel(_("Status: Read-only"));
+    }
+    else
+    {
+        button_ok->SetDefault();
+    }
 }
 
 const wxString JsonFieldEditorDialog::getName() const
@@ -142,8 +154,14 @@ void JsonFieldEditorDialog::updateExpressionPreview()
 
 void JsonFieldEditorDialog::OnFormatClick(wxCommandEvent& WXUNUSED(event))
 {
-    wxString formatted = JsonExpressionHelper::formatJson(textctrl_json->GetValue());
-    textctrl_json->SetValue(formatted);
+    wxString msg;
+    const wxString current = textctrl_json->GetValue();
+    if (!JsonExpressionHelper::validateJson(current, msg))
+    {
+        label_status->SetLabel(_("Status Error: ") + msg);
+        return;
+    }
+    textctrl_json->ChangeValue(JsonExpressionHelper::formatJson(current));
     label_status->SetLabel(_("Status: Formatted JSON"));
 }
 

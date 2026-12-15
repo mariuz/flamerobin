@@ -90,6 +90,8 @@ enum {
     Query_Cancel,
     // an SQL editor between a tab of the main window and its own window
     View_MoveToWindow,
+    // Keep new IDs at the end of this range so saved shortcut IDs don't shift
+    DataGrid_EditJson,
 
     Menu_RegisterServer = 600,
     Menu_Manual,
