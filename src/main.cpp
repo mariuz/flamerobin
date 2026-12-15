@@ -337,6 +337,7 @@ void Application::offerToCopySettings()
         portableDataDirM, source), _("Portable FlameRobin"),
         wxYES_NO | wxICON_QUESTION))
     {
+        PortableSettings::markInitialized(portableDataDirM);
         return;
     }
 
@@ -375,11 +376,21 @@ void Application::parseCommandLine()
     if (parser.Parse() == 0)
     {
         wxString paramValue;
+        bool pathsOverridden = false;
         if (parser.Found("home", &paramValue))
+        {
             config().setHomePath(translatePathMacros(paramValue));
+            pathsOverridden = true;
+        }
 
         if (parser.Found("user-home", &paramValue))
+        {
             config().setUserHomePath(translatePathMacros(paramValue));
+            pathsOverridden = true;
+        }
+
+        if (pathsOverridden)
+            LocaleManager::get().reinitFromConfig();
 
         mcpModeM = parser.Found("mcp");
 

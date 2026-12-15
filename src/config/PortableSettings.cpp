@@ -29,6 +29,7 @@
 #endif
 
 #include <wx/dir.h>
+#include <wx/ffile.h>
 #include <wx/filename.h>
 
 #include "config/PortableSettings.h"
@@ -42,7 +43,14 @@ const wxString settingsDirs[] = { "history", "code-templates", "sys-templates",
 
 wxString joinPath(const wxString& dir, const wxString& name)
 {
-    return dir + wxFileName::GetPathSeparator() + name;
+    if (dir.empty())
+        return name;
+    wxString base(dir);
+    while (base.length() > 1 && wxFileName::IsPathSeparator(base.Last()))
+        base.RemoveLast();
+    if (wxFileName::IsPathSeparator(base.Last()))
+        return base + name;
+    return base + wxFileName::GetPathSeparator() + name;
 }
 
 bool hasSettings(const wxString& dir)
@@ -129,4 +137,12 @@ bool PortableSettings::copySettings(const wxString& sourceDir,
         }
     }
     return ok;
+}
+
+void PortableSettings::markInitialized(const wxString& targetDir)
+{
+    if (hasSettings(targetDir))
+        return;
+    const wxString settingsPath(joinPath(targetDir, "fr_settings.conf"));
+    wxFFile file(settingsPath, "a");
 }

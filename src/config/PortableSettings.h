@@ -42,6 +42,10 @@ namespace PortableSettings
     // if something couldn't be copied; in that case the settings files are
     // missing in targetDir, so that copying can be tried again.
     bool copySettings(const wxString& sourceDir, const wxString& targetDir);
+
+    // Records that targetDir has been initialized (e.g. when the user declines
+    // copying existing settings) so canCopySettings() will not prompt again.
+    void markInitialized(const wxString& targetDir);
 }
 
 #endif // FR_PORTABLESETTINGS_H

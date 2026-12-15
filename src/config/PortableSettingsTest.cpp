@@ -82,6 +82,8 @@ int main()
     const wxString data(app + sep() + "data");
     writeFile(data + sep() + "readme.txt", "readme");
     ok = check(findDataDir(app) == data, "data folder is found") && ok;
+    ok = check(findDataDir(app + sep()) == data,
+        "trailing separator on appDir does not double path separators") && ok;
 
     ok = check(!canCopySettings(source, data), "nothing to copy") && ok;
     writeFile(source + sep() + "fr_settings.conf", "settings");
@@ -90,6 +92,16 @@ int main()
     writeFile(source + sep() + "xml-styles" + sep() + "stylers.xml", "style");
     writeFile(source + sep() + "crashes" + sep() + "dump", "dump");
     ok = check(canCopySettings(source, data), "settings can be copied") && ok;
+
+    // Declining to copy initializes data/ so it won't prompt again even before
+    // settings are saved.
+    const wxString declinedData(root + sep() + "declined_data");
+    wxFileName::Mkdir(declinedData, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL);
+    ok = check(canCopySettings(source, declinedData),
+        "fresh portable dir can copy before declining") && ok;
+    markInitialized(declinedData);
+    ok = check(!canCopySettings(source, declinedData),
+        "declining copy marks portable dir initialized") && ok;
 
     ok = check(copySettings(source, data), "settings are copied") && ok;
     ok = check(readFile(data + sep() + "fr_settings.conf") == "settings"
@@ -109,6 +121,9 @@ int main()
     cfg.setUserHomePath(data);
     ok = check(cfg.getXmlStylesPath() == data + sep() + "xml-styles" + sep(),
         "custom styles are read from the user home path") && ok;
+    cfg.setUserHomePath(data + sep());
+    ok = check(cfg.getUserHomePath() == data + sep(),
+        "setUserHomePath with trailing separator does not double it") && ok;
     wxFileName::Rmdir(data + sep() + "xml-styles", wxPATH_RMDIR_RECURSIVE);
     ok = check(cfg.getXmlStylesPath() == app + sep() + "xml-styles" + sep(),
         "default styles are read from the home path") && ok;

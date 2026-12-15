@@ -251,7 +251,11 @@ bool Config::setValue(const wxString& key, const wxArrayString& value)
 wxString Config::getHomePath() const
 {
     if (!homePathM.empty())
+    {
+        if (wxFileName::IsPathSeparator(homePathM.Last()))
+            return homePathM;
         return homePathM + wxFileName::GetPathSeparator();
+    }
     else
         return getDataDir() + wxFileName::GetPathSeparator();
 }
@@ -259,7 +263,11 @@ wxString Config::getHomePath() const
 wxString Config::getUserHomePath() const
 {
     if (!userHomePathM.empty())
+    {
+        if (wxFileName::IsPathSeparator(userHomePathM.Last()))
+            return userHomePathM;
         return userHomePathM + wxFileName::GetPathSeparator();
+    }
     else
         return getUserLocalDataDir() + wxFileName::GetPathSeparator();
 }

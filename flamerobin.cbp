@@ -107,6 +107,8 @@
 		<Unit filename="src/config/Config.h" />
 		<Unit filename="src/config/DatabaseConfig.cpp" />
 		<Unit filename="src/config/DatabaseConfig.h" />
+		<Unit filename="src/config/PortableSettings.cpp" />
+		<Unit filename="src/config/PortableSettings.h" />
 		<Unit filename="src/core/ArtProvider.cpp" />
 		<Unit filename="src/core/ArtProvider.h" />
 		<Unit filename="src/core/FRError.cpp" />
