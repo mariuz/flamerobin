@@ -1637,6 +1637,13 @@ add_executable(isql_launcher_test
 target_link_libraries(isql_launcher_test ${wxWidgets_LIBRARIES} ${FR_LIBS})
 add_test(NAME isql_launcher_test COMMAND isql_launcher_test)
 
+# Regression test for PR #856 (database tree item text colour for enabled/disabled nodes).
+add_executable(dbh_tree_item_colour_test
+    ${SOURCEDIR}/gui/controls/DBHTreeItemColourTest.cpp
+)
+target_link_libraries(dbh_tree_item_colour_test ${wxWidgets_LIBRARIES})
+add_test(NAME dbh_tree_item_colour_test COMMAND dbh_tree_item_colour_test)
+
 # Tests that use a Firebird server if IBPP_TEST_SERVER is set, run only these
 # with "ctest -L firebird".
 set_tests_properties(
