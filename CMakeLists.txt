@@ -462,6 +462,7 @@ list(APPEND HEADER_LIST
         ${SOURCEDIR}/gui/StatsOutputCtrl.h
         ${SOURCEDIR}/gui/StatsOutputModel.h
         ${SOURCEDIR}/gui/StyleGuide.h
+        ${SOURCEDIR}/gui/TreeActivateAction.h
         ${SOURCEDIR}/gui/UpdateChecker.h
         ${SOURCEDIR}/gui/UserDialog.h
         ${SOURCEDIR}/gui/UsernamePasswordDialog.h
@@ -1324,6 +1325,13 @@ add_executable(uri_processor_test
 )
 target_link_libraries(uri_processor_test ${wxWidgets_LIBRARIES} ${FR_LIBS})
 add_test(NAME uri_processor_test COMMAND uri_processor_test)
+
+add_executable(tree_activate_action_test
+    ${SOURCEDIR}/gui/TreeActivateActionTest.cpp
+)
+target_compile_definitions(tree_activate_action_test PRIVATE FR_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_link_libraries(tree_activate_action_test ${wxWidgets_LIBRARIES})
+add_test(NAME tree_activate_action_test COMMAND tree_activate_action_test)
 
 add_executable(master_password_test
     ${SOURCEDIR}/metadata/MasterPasswordTest.cpp

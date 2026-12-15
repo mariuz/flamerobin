@@ -205,6 +205,7 @@
 		<Unit filename="src/gui/StartupFrame.h" />
 		<Unit filename="src/gui/StyleGuide.cpp" />
 		<Unit filename="src/gui/StyleGuide.h" />
+		<Unit filename="src/gui/TreeActivateAction.h" />
 		<Unit filename="src/gui/TriggerWizardDialog.cpp" />
 		<Unit filename="src/gui/TriggerWizardDialog.h" />
 		<Unit filename="src/gui/UserDialog.cpp" />
