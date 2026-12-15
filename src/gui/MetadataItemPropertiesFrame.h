@@ -33,6 +33,7 @@
 #include "gui/BaseFrame.h"
 #include "gui/controls/PrintableHtmlWindow.h"
 
+class EmbeddedContents;
 class MetadataItem;
 class MetadataItemPropertiesPanel;
 
@@ -54,6 +55,12 @@ public:
     MetadataItemPropertiesFrame(wxWindow* parent, MetadataItem* object);
     virtual ~MetadataItemPropertiesFrame();
 
+    // in a pane of the main window the frame is never shown (#841)
+    virtual bool Show(bool show = true) override;
+    virtual void SetTitle(const wxString& title) override;
+    virtual void Raise() override;
+    virtual bool Destroy() override;
+
     static MetadataItemPropertiesPanel* openNewPropertyPageInFrame(
         MetadataItem* object);
     static MetadataItemPropertiesPanel* openNewPropertyPageInTab(
@@ -64,6 +71,10 @@ public:
 private:
     wxAuiManager auiManagerM;
     wxAuiNotebook* notebookM;
+    // contains notebookM, and is moved into a pane of the main window
+    EmbeddedContents* contentsM;
+    bool embeddedM = false;
+    bool embeddedShownM = false;
 
     friend class MetadataItemPropertiesPanel;
 

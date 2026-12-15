@@ -426,6 +426,7 @@ list(APPEND HEADER_LIST
         ${SOURCEDIR}/gui/DataImportDialog.h
         ${SOURCEDIR}/gui/DataGeneratorFrame.h
         ${SOURCEDIR}/gui/EditBlobDialog.h
+        ${SOURCEDIR}/gui/EmbeddedContents.h
         ${SOURCEDIR}/gui/EventWatcherFrame.h
         ${SOURCEDIR}/gui/ExecuteSql.h
         ${SOURCEDIR}/gui/ExecuteSqlFrame.h
@@ -446,6 +447,7 @@ list(APPEND HEADER_LIST
         ${SOURCEDIR}/gui/PreferencesDialog.h
         ${SOURCEDIR}/gui/PreferencesDialogStyle.h
         ${SOURCEDIR}/gui/PrivilegesDialog.h
+        ${SOURCEDIR}/gui/PropertiesPaneHost.h
         ${SOURCEDIR}/gui/ProgressDialog.h
         ${SOURCEDIR}/gui/ReorderFieldsDialog.h
         ${SOURCEDIR}/gui/ReplicationStatusFrame.h
@@ -1342,6 +1344,13 @@ add_executable(base_frame_test
 )
 target_link_libraries(base_frame_test ${wxWidgets_LIBRARIES})
 add_test(NAME base_frame_test COMMAND base_frame_test)
+
+# Event forwarding and host discovery for embedded tabs and dockable panes (#841).
+add_executable(embedded_contents_test
+    ${SOURCEDIR}/gui/EmbeddedContentsTest.cpp
+)
+target_link_libraries(embedded_contents_test ${wxWidgets_LIBRARIES})
+add_test(NAME embedded_contents_test COMMAND embedded_contents_test)
 
 # Preference for the number of rows in the completion list (issue #835, PR #842).
 add_executable(completion_list_rows_test

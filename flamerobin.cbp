@@ -158,6 +158,7 @@
 		<Unit filename="src/gui/DataGeneratorFrame.h" />
 		<Unit filename="src/gui/DatabaseRegistrationDialog.cpp" />
 		<Unit filename="src/gui/DatabaseRegistrationDialog.h" />
+		<Unit filename="src/gui/EmbeddedContents.h" />
 		<Unit filename="src/gui/EventWatcherFrame.cpp" />
 		<Unit filename="src/gui/EventWatcherFrame.h" />
 		<Unit filename="src/gui/ExecuteSql.cpp" />
@@ -180,6 +181,7 @@
 		<Unit filename="src/gui/PreferencesDialog.h" />
 		<Unit filename="src/gui/PreferencesDialogSettings.cpp" />
 		<Unit filename="src/gui/PrivilegesDialog.cpp" />
+		<Unit filename="src/gui/PropertiesPaneHost.h" />
 		<Unit filename="src/gui/PrivilegesDialog.h" />
 		<Unit filename="src/gui/ProgressDialog.cpp" />
 		<Unit filename="src/gui/ProgressDialog.h" />
