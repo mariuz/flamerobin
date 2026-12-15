@@ -54,6 +54,10 @@ bool selectRelationColumnsIntoVector(Relation* t, wxWindow* parent,
 bool connectDatabase(Database *db, wxWindow* parent,
     ProgressDialog* progressdialog = 0);
 
+//! prompts for password if needed and reconnects attachment without closing frames or refreshing metadata
+bool reconnectDatabase(Database *db, wxWindow* parent,
+    ProgressDialog* progressdialog = 0);
+
 fr::IServicePtr getDALService(Server* s, ProgressIndicator* p, bool sysdba);
 
 wxString getClientLibrary();

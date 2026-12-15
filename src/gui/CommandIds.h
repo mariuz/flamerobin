@@ -90,6 +90,7 @@ enum {
     Query_Cancel,
     // an SQL editor between a tab of the main window and its own window
     View_MoveToWindow,
+    Query_Reconnect,
 
     Menu_RegisterServer = 600,
     Menu_Manual,

@@ -172,6 +172,58 @@ bool connectDatabase(Database* db, wxWindow* parent,
     return true;
 }
 
+bool reconnectDatabase(Database* db, wxWindow* parent,
+    ProgressDialog* progressdialog)
+{
+    if (!db->isConnected())
+        return connectDatabase(db, parent, progressdialog);
+
+    wxString pass(db->getDecryptedPassword());
+    if (db->getAuthenticationMode().getAlwaysAskForPassword())
+    {
+        UsernamePasswordDialog upd(parent, wxEmptyString,
+            db->getUsername(), UsernamePasswordDialog::Default);
+        if (upd.ShowModal() != wxID_OK)
+            return false;
+        pass = upd.getPassword();
+    }
+    else if (db->getAuthenticationMode().getUseEncryptedPassword()
+        && !db->getRawPassword().IsEmpty() && pass.IsEmpty())
+    {
+        return false;
+    }
+
+    wxString caption(wxString::Format(_("Reconnecting to Database \"%s\""),
+        db->getName_().c_str()));
+    try
+    {
+        if (progressdialog)
+        {
+            progressdialog->setProgressMessage(caption);
+            db->reconnect(pass, progressdialog);
+        }
+        else
+        {
+            ProgressDialog pd(parent, caption, 1);
+            pd.CenterOnParent();
+            pd.setProgressMessage(caption);
+            db->reconnect(pass, &pd);
+            if (pd.isCanceled())
+                return false;
+        }
+    }
+    catch (...)
+    {
+        if (db->getAuthenticationMode().getUseEncryptedPassword()
+            && !MasterPassword::isVerified())
+        {
+            MasterPassword::reset();
+        }
+        throw;
+    }
+    return db->getDALDatabase() && db->getDALDatabase()->isConnected();
+}
+
 fr::IServicePtr getDALService(Server* s, ProgressIndicator* p, bool sysdba)
 {
     fr::IServicePtr dalSvc = s->getDALService(p, sysdba);

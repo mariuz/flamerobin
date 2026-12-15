@@ -225,7 +225,11 @@ void FbCppTransaction::rollbackRetain()
 
 bool FbCppTransaction::isActive()
 {
-    return startedM.load(std::memory_order_acquire);
+    if (!startedM.load(std::memory_order_acquire))
+        return false;
+    if (!databaseM || !databaseM->isConnected())
+        return false;
+    return databaseM->getAttachmentGeneration() == attachmentGenerationM;
 }
 
 bool FbCppTransaction::isValidForGeneration(uint64_t expectedGen) const

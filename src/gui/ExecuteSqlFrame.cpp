@@ -1142,6 +1142,9 @@ void ExecuteSqlFrame::buildMainMenu(CommandManager& cm)
         cm.getMainMenuItemText(_("&Commit transaction"), Cmds::Query_Commit));
     statementMenu->Append(Cmds::Query_Rollback,
         cm.getMainMenuItemText(_("&Rollback transaction"), Cmds::Query_Rollback));
+    statementMenu->AppendSeparator();
+    statementMenu->Append(Cmds::Query_Reconnect,
+        cm.getMainMenuItemText(_("Reconnec&t database"), Cmds::Query_Reconnect));
     menuBarM->Append(statementMenu, _("&Statement"));
 
     wxMenu* gridMenu = new wxMenu();
@@ -1450,8 +1453,10 @@ BEGIN_EVENT_TABLE(ExecuteSqlFrame, wxFrame)
     EVT_UPDATE_UI(Cmds::Query_BatchImport,         ExecuteSqlFrame::OnMenuUpdateWhenExecutePossible)
     EVT_MENU(Cmds::Query_Commit,              ExecuteSqlFrame::OnMenuCommit)
     EVT_MENU(Cmds::Query_Rollback,            ExecuteSqlFrame::OnMenuRollback)
+    EVT_MENU(Cmds::Query_Reconnect,           ExecuteSqlFrame::OnMenuReconnect)
     EVT_UPDATE_UI(Cmds::Query_Commit,         ExecuteSqlFrame::OnMenuUpdateWhenInTransaction)
     EVT_UPDATE_UI(Cmds::Query_Rollback,       ExecuteSqlFrame::OnMenuUpdateWhenInTransaction)
+    EVT_UPDATE_UI(Cmds::Query_Reconnect,      ExecuteSqlFrame::OnMenuUpdateReconnect)
     EVT_MENU_RANGE(Cmds::Query_TransactionConcurrency,      Cmds::Query_TransactionConsistency, ExecuteSqlFrame::OnMenuTransactionIsolationLevel)
     EVT_UPDATE_UI_RANGE(Cmds::Query_TransactionConcurrency, Cmds::Query_TransactionConsistency, ExecuteSqlFrame::OnMenuUpdateTransactionIsolationLevel)
     EVT_MENU(Cmds::Query_TransactionLockResolution,         ExecuteSqlFrame::OnMenuTransactionLockResolution)
@@ -5169,6 +5174,13 @@ bool ExecuteSqlFrame::commitTransaction()
     {
         splitScreen();
         log(wxString(e.what(), *databaseM->getCharsetConverter()), ttError);
+        if (!isTransactionStarted())
+        {
+            statementM = nullptr;
+            transactionM = nullptr;
+            executedStatementsM.clear();
+            inTransaction(false);
+        }
         return false;
     }
 
@@ -5190,6 +5202,22 @@ void ExecuteSqlFrame::OnMenuRollback(wxCommandEvent& WXUNUSED(event))
     bool closeIt = closeWhenTransactionDoneM;
     if (rollbackTransaction() && !closeIt)
         setViewMode(false, vmEditor);
+}
+
+void ExecuteSqlFrame::OnMenuReconnect(wxCommandEvent& WXUNUSED(event))
+{
+    if (isExecutingM || inParseStatementsM || !databaseM)
+        return;
+    if (reconnectDatabase(databaseM, this))
+    {
+        updateSecurityStatus();
+        log(_("Database connection re-established."));
+    }
+}
+
+void ExecuteSqlFrame::OnMenuUpdateReconnect(wxUpdateUIEvent& event)
+{
+    event.Enable(!isExecutingM && !inParseStatementsM && databaseM != nullptr);
 }
 
 bool ExecuteSqlFrame::rollbackTransaction()
@@ -5580,6 +5608,21 @@ void ExecuteSqlFrame::update(Subject* subject)
     bool fromStylerManager = subject == &stylerManager();
     bool doItAnyway = !fromDatabase && !fromConfig && !fromStylerManager;
 
+    if (fromDatabase && (transactionM != nullptr || statementM != nullptr)
+        && !isTransactionStarted())
+    {
+        // When Database::reconnect() establishes a new attachment, any
+        // transaction or open cursor from the old attachment generation is no
+        // longer active. Detach stale handles while keeping unsaved SQL text
+        // and already-fetched grid rows intact (issue #862).
+        closeBlobEditor(false);
+        if (grid_data && grid_data->getDataGridTable())
+            grid_data->getDataGridTable()->setStatement(nullptr);
+        statementM = nullptr;
+        transactionM = nullptr;
+        executedStatementsM.clear();
+        inTransaction(false);
+    }
 
     if (fromDatabase || doItAnyway)
         updateConnectionStatus();
