@@ -30,6 +30,7 @@ class JsonFieldEditorDialog: public BaseDialog
 {
 private:
     wxString columnNameM;
+    bool readOnlyM;
 
     wxStaticText* label_editor;
     wxTextCtrl* textctrl_json;
@@ -56,7 +57,8 @@ protected:
     virtual const wxString getName() const override;
 
 public:
-    JsonFieldEditorDialog(wxWindow* parent, const wxString& columnName, const wxString& initialJson = "");
+    JsonFieldEditorDialog(wxWindow* parent, const wxString& columnName,
+        const wxString& initialJson = "", bool readOnly = false);
     wxString getJsonText() const;
 
 private:

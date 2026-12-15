@@ -2870,59 +2870,84 @@ void ExecuteSqlFrame::OnMenuGridEditJson(wxCommandEvent& WXUNUSED(event))
     closeBlobEditor(true);
 
     std::string data;
-    fr::IBlobPtr blob = dgt->getBlob(row, col, false);
-    if (blob)
+    try
     {
-        blob->open();
-        char buffer[32768];
-        int size;
-        while ((size = blob->read(buffer, sizeof(buffer) - 1)) > 0)
-            data.append(buffer, size);
-        blob->close();
+        fr::IBlobPtr blob = dgt->getBlob(row, col, false);
+        if (blob)
+        {
+            blob->open();
+            char buffer[32768];
+            int size;
+            while ((size = blob->read(buffer, sizeof(buffer))) > 0)
+                data.append(buffer, static_cast<size_t>(size));
+            blob->close();
+        }
     }
-    wxMBConv* converter = databaseM->getCharsetConverter();
-    const wxString original = std2wxIdentifier(data, converter);
+    catch (const std::exception& e)
+    {
+        wxMessageBox(wxString::FromUTF8(e.what()),
+            _("Error reading BLOB"), wxOK | wxICON_ERROR, this);
+        return;
+    }
 
-    JsonFieldEditorDialog dialog(this, grid_data->GetColLabelValue(col),
-        original);
-    wxString text;
+    wxMBConv* converter = databaseM->getCharsetConverter();
+    wxMBConv& conv = converter ? *converter : *wxConvCurrent;
+    wxString original(data.data(), conv, data.size());
+    if (original.empty() && !data.empty())
+        original = wxString::FromUTF8(data.data(), data.size());
+
+    const bool readOnly = dgt->isReadonlyColumn(col);
+    JsonFieldEditorDialog dialog(this, dgt->GetColLabelValue(col),
+        original, readOnly);
     while (true)
     {
-        if (dialog.ShowModal() != wxID_OK)
+        if (dialog.ShowModal() != wxID_OK || readOnly)
             return;
-        text = dialog.getJsonText();
+        const wxString text = dialog.getJsonText();
         if (text == original)
             return;
         wxString error;
-        if (text.empty() || JsonExpressionHelper::validateJson(text, error))
-            break;
-        if (wxMessageBox(_("This is not valid JSON:") + "\n" + error + "\n\n"
-            + _("Save it anyway?"), _("Invalid JSON"),
-            wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, this) == wxYES)
+        if (!text.empty() && !JsonExpressionHelper::validateJson(text, error))
         {
-            break;
+            if (wxMessageBox(_("This is not valid JSON:") + "\n" + error + "\n\n"
+                + _("Save it anyway?"), _("Invalid JSON"),
+                wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, this) != wxYES)
+            {
+                continue;
+            }
+        }
+
+        const std::string out = wx2std(text, converter);
+        if (!text.empty() && out.empty())
+        {
+            wxMessageBox(
+                _("The JSON text contains characters that cannot be encoded in the database connection character set."),
+                _("Character set conversion error"), wxOK | wxICON_ERROR, this);
+            continue;
+        }
+
+        try
+        {
+            DataGridRowsBlob rowsBlob = dgt->setBlobPrepare(row, col);
+            if (!rowsBlob.blob)
+                return;
+            rowsBlob.blob->create();
+            for (size_t pos = 0; pos < out.size(); pos += 32000)
+            {
+                rowsBlob.blob->write(out.data() + pos,
+                    static_cast<int>(std::min<size_t>(32000, out.size() - pos)));
+            }
+            rowsBlob.blob->close();
+            dgt->setBlob(rowsBlob);
+            grid_data->refreshAndInvalidateAttributes();
+            return;
+        }
+        catch (const std::exception& e)
+        {
+            wxMessageBox(wxString::FromUTF8(e.what()),
+                _("Error saving JSON BLOB"), wxOK | wxICON_ERROR, this);
         }
     }
-    if (dgt->isReadonlyColumn(col))
-    {
-        wxMessageBox(_("This column cannot be edited in this result."),
-            _("Not saved"), wxOK | wxICON_WARNING, this);
-        return;
-    }
-
-    const std::string out = wx2std(text, converter);
-    DataGridRowsBlob rowsBlob = dgt->setBlobPrepare(row, col);
-    if (!rowsBlob.blob)
-        return;
-    rowsBlob.blob->create();
-    for (size_t pos = 0; pos < out.size(); pos += 32000)
-    {
-        rowsBlob.blob->write(out.data() + pos,
-            static_cast<int>(std::min<size_t>(32000, out.size() - pos)));
-    }
-    rowsBlob.blob->close();
-    dgt->setBlob(rowsBlob);
-    grid_data->refreshAndInvalidateAttributes();
 }
 
 void ExecuteSqlFrame::closeBlobEditor(bool saveBlobValue)

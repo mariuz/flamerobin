@@ -61,5 +61,12 @@ int main()
     wxString exprExists = JsonExpressionHelper::generateJsonExists("DOC_DATA", "$.active");
     ok = check(exprExists.Find("JSON_EXISTS") != wxNOT_FOUND, "generateJsonExists expression") && ok;
 
+    // Test 5: Single quotes in JSON path expressions are escaped for SQL literals
+    wxString exprQuotedPath = JsonExpressionHelper::generateJsonValue("DOC_DATA", "$['user''s']");
+    wxString exprSingleQuote = JsonExpressionHelper::generateJsonQuery("DOC_DATA", "$['a'b']");
+    ok = check(exprSingleQuote.Find("'$[''a''b'']'") != wxNOT_FOUND,
+        "single quotes in JSON path are doubled in SQL string literal") && ok;
+    (void)exprQuotedPath;
+
     return ok ? 0 : 1;
 }

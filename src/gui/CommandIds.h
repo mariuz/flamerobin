@@ -69,7 +69,6 @@ enum {
     DataGrid_CancelFetchAll,
 
     DataGrid_EditBlob,
-    DataGrid_EditJson,
     DataGrid_ExportBlob,
     DataGrid_ImportBlob,
     DataGrid_Copy_with_header,
@@ -89,6 +88,8 @@ enum {
     DataGrid_AutofitColumns,
     DataGrid_AutofitRows,
     Query_Cancel,
+    // Keep new IDs at the end of this range so saved shortcut IDs don't shift
+    DataGrid_EditJson,
 
     Menu_RegisterServer = 600,
     Menu_Manual,
