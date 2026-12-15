@@ -50,7 +50,7 @@ void FbCppTransaction::start()
     if (!databaseM)
         throw std::runtime_error("Database is null");
     std::lock_guard<std::recursive_mutex> lock(databaseM->getAttachmentMutex());
-    if (startedM.load(std::memory_order_acquire))
+    if (isActive())
         return;
 
     auto att = databaseM->getAttachmentPtr();
@@ -183,6 +183,12 @@ void FbCppTransaction::rollback()
     std::lock_guard<std::recursive_mutex> lock(databaseM->getAttachmentMutex());
     if (transactionM && startedM.load(std::memory_order_acquire))
     {
+        if (!isActive())
+        {
+            startedM.store(false, std::memory_order_release);
+            generationM.fetch_add(1, std::memory_order_release);
+            return;
+        }
         try
         {
             transactionM->rollback();
