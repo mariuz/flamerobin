@@ -1637,6 +1637,14 @@ add_executable(isql_launcher_test
 target_link_libraries(isql_launcher_test ${wxWidgets_LIBRARIES} ${FR_LIBS})
 add_test(NAME isql_launcher_test COMMAND isql_launcher_test)
 
+# Regression test for issue #862 (Database::reconnect preserves open frames/SQL editors and skips full metadata refresh).
+add_executable(database_reconnect_test
+    ${SOURCEDIR}/metadata/DatabaseReconnectTest.cpp
+    ${METADATA_DB_TEST_SOURCES}
+)
+target_link_libraries(database_reconnect_test fb-cpp::fb-cpp ${wxWidgets_LIBRARIES} ${FR_LIBS})
+add_test(NAME database_reconnect_test COMMAND database_reconnect_test)
+
 # Tests that use a Firebird server if IBPP_TEST_SERVER is set, run only these
 # with "ctest -L firebird".
 set_tests_properties(

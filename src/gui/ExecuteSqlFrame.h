@@ -319,6 +319,8 @@ private:
 
     void OnMenuCommit(wxCommandEvent& event);
     void OnMenuRollback(wxCommandEvent& event);
+    void OnMenuReconnect(wxCommandEvent& event);
+    void OnMenuUpdateReconnect(wxUpdateUIEvent& event);
     void OnMenuUpdateWhenInTransaction(wxUpdateUIEvent& event);
     void OnMenuUpdateWhenExecutePossible(wxUpdateUIEvent& event);
     void OnMenuTransactionIsolationLevel(wxCommandEvent& event);

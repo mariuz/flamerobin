@@ -2614,17 +2614,16 @@ void MainFrame::OnMenuReconnect(wxCommandEvent& WXUNUSED(event))
     if (!checkValidDatabase(db))
         return;
 
-    // Force disconnect first so that Database::connect() will not early-return
-    // due to connectedM still being true after a silent network drop.  Wrap in
-    // try/catch because the handle may already be invalid.
-    treeMainM->Freeze();
-    try { db->disconnect(); } catch (...) {}
-    treeMainM->Thaw();
+    if (!db->isConnected())
+    {
+        connect();
+        return;
+    }
 
-    // Now reconnect using the same full pathway as a normal connect:
-    // connectDatabase() handles password prompts and the progress dialog.
-    wxBusyCursor bc;
-    connectDatabase(db.get(), this);
+    // Re-establish only the database attachment so open SQL editors (with any
+    // unsaved SQL) and property windows remain open and cached metadata is not
+    // reloaded unnecessarily (issue #862).
+    reconnectDatabase(db.get(), this);
     updateStatusbarText();
 }
 
