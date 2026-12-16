@@ -87,6 +87,7 @@
 #include "gui/ShutdownFrame.h"
 #include "gui/StartupFrame.h"
 #include "gui/SystemPrivilegeMatrixDialog.h"
+#include "gui/TreeActivateAction.h"
 #include "gui/UpdateChecker.h"
 #include "main.h"
 #include <set>
@@ -1224,10 +1225,6 @@ void MainFrame::OnTreeSelectionChanged(wxTreeEvent& WXUNUSED(event))
 //! handle double-click on item (or press Enter)
 void MainFrame::OnTreeItemActivate(wxTreeEvent& event)
 {
-#ifndef __WXGTK__
-    event.Skip();
-#endif
-
     wxTreeItemId item = treeMainM->GetSelection();
     if (!item.IsOk())
         return;
@@ -1238,82 +1235,85 @@ void MainFrame::OnTreeItemActivate(wxTreeEvent& event)
 
     NodeType nt = m->getType();
 
-    enum { showProperties = 0, showColumnInfo, selectFromOrExecute };
-    int treeActivateAction = showProperties;
+    int treeActivateAction = defaultTreeActivateSetting;
     config().getValue("OnTreeActivate", treeActivateAction);
 
-    if (treeActivateAction == showColumnInfo && (nt == ntTable
-        || nt == ntSysTable || nt == ntView || nt == ntProcedure || nt == ntFunctionSQL))
+    switch (resolveTreeActivateOutcome(nt, treeActivateAction))
     {
-        m->ensureChildrenLoaded();
-    }
-    else if (treeActivateAction == selectFromOrExecute
-        && (nt == ntTable || nt == ntSysTable || nt == ntView))
-    {
-        wxCommandEvent evt(wxEVT_COMMAND_MENU_SELECTED,
-            Cmds::Menu_BrowseData);
-        AddPendingEvent(evt);
-    }
-    else if (treeActivateAction == selectFromOrExecute && (nt == ntProcedure || nt == ntFunctionSQL))
-    {
-        wxCommandEvent evt(wxEVT_COMMAND_MENU_SELECTED,
-            (nt == ntProcedure) ? Cmds::Menu_ExecuteProcedure : Cmds::Menu_ExecuteFunction);
-        AddPendingEvent(evt);
-    }
-    else
-    {
-        switch (nt)
-        {
-            case ntDatabase:
-                if (!dynamic_cast<Database *>(m)->isConnected())
-                {
-                    wxCommandEvent evt(wxEVT_COMMAND_MENU_SELECTED,
-                        Cmds::Menu_Connect);
-                    AddPendingEvent(evt);
+        case TreeActivateOutcome::LoadChildrenAndToggle:
+            m->ensureChildrenLoaded();
+            break;
+        case TreeActivateOutcome::BrowseData:
+            {
+                wxCommandEvent evt(wxEVT_COMMAND_MENU_SELECTED,
+                    Cmds::Menu_BrowseData);
+                AddPendingEvent(evt);
+            }
+            return;
+        case TreeActivateOutcome::ExecuteProcedure:
+        case TreeActivateOutcome::ExecuteFunction:
+            {
+                wxCommandEvent evt(wxEVT_COMMAND_MENU_SELECTED,
+                    (nt == ntProcedure)
+                        ? Cmds::Menu_ExecuteProcedure
+                        : Cmds::Menu_ExecuteFunction);
+                AddPendingEvent(evt);
+            }
+            return;
+        case TreeActivateOutcome::FallbackToNodeType:
+            switch (nt)
+            {
+                case ntDatabase:
+                    if (!dynamic_cast<Database *>(m)->isConnected())
+                    {
+                        wxCommandEvent evt(wxEVT_COMMAND_MENU_SELECTED,
+                            Cmds::Menu_Connect);
+                        AddPendingEvent(evt);
+                        return;
+                    }
+                    break;
+                case ntGenerator:
+                    showGeneratorValue(dynamic_cast<Generator*>(m));
+                    break;
+                case ntCollation:
+                case ntSysCollation:
+                case ntColumn:
+                case ntTable:
+                case ntSysTable:
+                case ntGTT:
+                case ntView:
+                case ntPackage:
+                case ntSysPackage:
+                case ntProcedure:
+                case ntDomain:
+                case ntSysDomain:
+                case ntFunction:
+                case ntFunctionSQL:
+                case ntUDF:
+                case ntDBTrigger:
+                case ntDDLTrigger:
+                case ntDMLTrigger:
+                case ntException:
+                case ntPublication:
+                case ntRole:
+                case ntSysRole:
+                case ntUser:
+                case ntUsers:
+                case ntIndex:
+                    {
+                        wxCommandEvent evt(wxEVT_COMMAND_MENU_SELECTED,
+                            Cmds::Menu_ObjectProperties);
+                        AddPendingEvent(evt);
+                    }
                     return;
-                }
-                break;
-            case ntGenerator:
-                showGeneratorValue(dynamic_cast<Generator*>(m));
-                break;
-            case ntCollation:
-            case ntSysCollation:
-            case ntColumn:
-            case ntTable:
-            case ntSysTable:
-            case ntGTT:
-            case ntView:
-            case ntPackage:
-            case ntSysPackage:
-            case ntProcedure:
-            case ntDomain:
-            case ntSysDomain:
-            case ntFunction:
-            case ntFunctionSQL:
-            case ntUDF:
-            case ntDBTrigger:
-            case ntDDLTrigger:
-            case ntDMLTrigger:
-            case ntException:
-            case ntPublication:
-            case ntRole:
-            case ntSysRole:
-            case ntUser:
-            case ntUsers:
-            case ntIndex:
-                {
-                    wxCommandEvent evt(wxEVT_COMMAND_MENU_SELECTED,
-                        Cmds::Menu_ObjectProperties);
-                    AddPendingEvent(evt);
-                }
-                return;
-            default:
-                break;
-        };
+                default:
+                    break;
+            }
+            break;
     }
 
-    // Windows tree control automatically does it
 #ifdef __WXGTK__
+    (void)event;
     bool toggle = true;
     config().getValue("ToggleNodeOnTreeActivate", toggle);
     if (toggle)
@@ -1323,6 +1323,9 @@ void MainFrame::OnTreeItemActivate(wxTreeEvent& event)
         else
             treeMainM->Expand(item);
     }
+#else
+    // Windows tree control automatically toggles expansion when skipped
+    event.Skip();
 #endif
 }
 
