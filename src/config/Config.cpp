@@ -251,7 +251,11 @@ bool Config::setValue(const wxString& key, const wxArrayString& value)
 wxString Config::getHomePath() const
 {
     if (!homePathM.empty())
+    {
+        if (wxFileName::IsPathSeparator(homePathM.Last()))
+            return homePathM;
         return homePathM + wxFileName::GetPathSeparator();
+    }
     else
         return getDataDir() + wxFileName::GetPathSeparator();
 }
@@ -259,7 +263,11 @@ wxString Config::getHomePath() const
 wxString Config::getUserHomePath() const
 {
     if (!userHomePathM.empty())
+    {
+        if (wxFileName::IsPathSeparator(userHomePathM.Last()))
+            return userHomePathM;
         return userHomePathM + wxFileName::GetPathSeparator();
+    }
     else
         return getUserLocalDataDir() + wxFileName::GetPathSeparator();
 }
@@ -406,9 +414,10 @@ const wxString FRConfig::getSysTemplateFileName(const wxString& templateName)
 
 wxString FRConfig::getXmlStylesPath() const
 {
-    if (wxDirExists(getUserLocalDataDir() + wxFileName::GetPathSeparator() + "xml-styles"))
-        return getUserLocalDataDir() + wxFileName::GetPathSeparator()
-            + "xml-styles" + wxFileName::GetPathSeparator();
+    const wxString userStylesPath(getUserHomePath() + "xml-styles"
+        + wxFileName::GetPathSeparator());
+    if (wxDirExists(userStylesPath))
+        return userStylesPath;
 
     return getHomePath() + "xml-styles"
         + wxFileName::GetPathSeparator();

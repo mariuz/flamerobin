@@ -37,7 +37,19 @@ Each portable ZIP file contains a complete, self-contained environment:
 
 ---
 
-## 3. How it is Built
+## 3. Where Settings are Stored
+
+If there is a writable folder `data` next to `flamerobin.exe`, FlameRobin keeps its settings there: preferences, registered databases, statement history, and custom templates and styles. The portable ZIP contains this folder. Without it, FlameRobin uses `%LOCALAPPDATA%\flamerobin`.
+
+- **Existing settings**: If the `data` folder has no settings yet, but there are settings in `%LOCALAPPDATA%\flamerobin`, FlameRobin offers to copy them when it starts. The original files are kept.
+- **Updating**: Extract the new version to a new folder and copy the contents of the old `data` folder to the new one.
+- **Other locations**: The command line option `-uh` and the environment variable `FR_USER_HOME` still take priority over the `data` folder.
+- **Passwords**: Passwords stored in the Windows Credential Manager stay on the computer. Passwords saved in `fr_databases.conf` move with the `data` folder, so on a USB drive it is safer to use encrypted passwords or to always enter the password.
+- **Crash reports**: Crash dumps are still written to `%LOCALAPPDATA%\flamerobin`.
+
+---
+
+## 4. How it is Built
 
 The portable releases are automatically compiled and packaged by GitHub Actions workflows:
 - **PR/Branch builds** ([windows-build.yml](file:///.github/workflows/windows-build.yml)): Uploads the portable ZIP as a standard workflow run artifact (separate from the installer artifact).

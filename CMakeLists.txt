@@ -188,6 +188,7 @@ list(APPEND SOURCE_LIST
         ${SOURCEDIR}/config/DatabaseConfig.cpp
         ${SOURCEDIR}/config/LocaleManager.cpp
         ${SOURCEDIR}/config/LocalSettings.cpp
+        ${SOURCEDIR}/config/PortableSettings.cpp
         ${SOURCEDIR}/engine/db/DatabaseFactory.cpp
 
         ${SOURCEDIR}/engine/db/fbcpp/FbCppDatabase.cpp
@@ -371,6 +372,7 @@ list(APPEND HEADER_LIST
         ${SOURCEDIR}/config/DatabaseConfig.h
         ${SOURCEDIR}/config/LocaleManager.h
         ${SOURCEDIR}/config/LocalSettings.h
+        ${SOURCEDIR}/config/PortableSettings.h
         ${SOURCEDIR}/engine/db/DatabaseBackend.h
         ${SOURCEDIR}/engine/db/IDatabase.h
         ${SOURCEDIR}/engine/db/ITransaction.h
@@ -1404,6 +1406,18 @@ add_executable(uri_processor_test
 )
 target_link_libraries(uri_processor_test ${wxWidgets_LIBRARIES} ${FR_LIBS})
 add_test(NAME uri_processor_test COMMAND uri_processor_test)
+
+add_executable(portable_settings_test
+    ${SOURCEDIR}/config/PortableSettingsTest.cpp
+    ${SOURCEDIR}/config/PortableSettings.cpp
+    ${SOURCEDIR}/config/Config.cpp
+    ${SOURCEDIR}/core/Observer.cpp
+    ${SOURCEDIR}/core/Subject.cpp
+    ${SOURCEDIR}/core/FRError.cpp
+    ${SOURCEDIR}/sql/TestStringUtils.cpp
+)
+target_link_libraries(portable_settings_test ${wxWidgets_LIBRARIES} ${FR_LIBS})
+add_test(NAME portable_settings_test COMMAND portable_settings_test)
 
 add_executable(master_password_test
     ${SOURCEDIR}/metadata/MasterPasswordTest.cpp
