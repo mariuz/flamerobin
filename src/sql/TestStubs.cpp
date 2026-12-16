@@ -624,8 +624,6 @@ void Database::setClientLibrary(const wxString& value)
 
 wxString Database::getEnvironmentProfile() const
 {
-    if (environmentProfileM.IsEmpty())
-        return "development";
     return environmentProfileM;
 }
 
@@ -633,6 +631,11 @@ void Database::setEnvironmentProfile(const wxString& profile)
 {
     environmentProfileM = profile.Lower();
     notifyObservers();
+}
+
+bool Database::isDevelopmentEnvironment() const
+{
+    return getEnvironmentProfile() == "development";
 }
 
 bool Database::isProductionEnvironment() const

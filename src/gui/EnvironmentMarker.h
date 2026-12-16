@@ -29,8 +29,7 @@
 #include <wx/string.h>
 
 // How the environment of a database (Database::getEnvironmentProfile()) is
-// shown in the GUI (issue #864). Only production and staging are marked:
-// development is the default, also for databases without a setting.
+// shown in the GUI (issue #864). Databases without a setting aren't marked.
 
 // An invalid colour for an environment that isn't marked
 wxColour getEnvironmentColour(const wxString& profile);

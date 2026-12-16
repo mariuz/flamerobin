@@ -34,7 +34,7 @@
 
 namespace
 {
-enum class Marker { none, staging, production };
+enum class Marker { none, development, staging, production };
 
 Marker getMarker(const wxString& profile)
 {
@@ -42,12 +42,16 @@ Marker getMarker(const wxString& profile)
         return Marker::production;
     if (profile == "staging")
         return Marker::staging;
+    if (profile == "development")
+        return Marker::development;
     return Marker::none;
 }
 
 // The letters are paths, as the SVG renderer of wxWidgets draws no text
 const char* const productionPath =
     "M6 12.4V4h2.7a2.6 2.6 0 0 1 0 5.2H6";
+const char* const developmentPath =
+    "M5.5 4H7.3a4 4 0 0 1 0 8H5.5z";
 const char* const stagingPath =
     "M10.7 5.5C10.2 4.4 9.2 3.9 8 3.9c-1.5 0-2.6.8-2.6 2 "
     "0 2.9 5.3 1.4 5.3 4.2 0 1.2-1.1 2-2.7 2-1.3 0-2.3-.5-2.8-1.6";
@@ -75,6 +79,8 @@ wxColour getEnvironmentColour(const wxString& profile)
             return wxColour(215, 45, 45);
         case Marker::staging:
             return wxColour(230, 140, 0);
+        case Marker::development:
+            return wxColour(46, 125, 50);
         case Marker::none:
             break;
     }
@@ -86,6 +92,7 @@ wxColour getEnvironmentTextColour(const wxString& profile)
     switch (getMarker(profile))
     {
         case Marker::production:
+        case Marker::development:
             return wxColour(255, 255, 255);
         case Marker::staging:
             // white has a contrast of only 2.6:1 on the orange
@@ -104,6 +111,8 @@ wxString getEnvironmentName(const wxString& profile)
             return _("Production");
         case Marker::staging:
             return _("Staging");
+        case Marker::development:
+            return _("Development");
         case Marker::none:
             break;
     }
@@ -121,6 +130,8 @@ wxBitmapBundle getEnvironmentTabIcon(const wxString& profile)
         case Marker::staging:
             // the darker outline separates the orange from a light tab
             return createIcon(fill, wxColour(138, 80, 0), letter, stagingPath);
+        case Marker::development:
+            return createIcon(fill, fill, letter, developmentPath);
         case Marker::none:
             break;
     }

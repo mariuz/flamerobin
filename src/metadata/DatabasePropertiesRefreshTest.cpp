@@ -156,6 +156,9 @@ int main()
         DatabasePtr db(new Database());
         ok = check(!db->isProductionEnvironment() && !db->isStagingEnvironment(),
             "Default environment is neither production nor staging") && ok;
+        ok = check(db->getEnvironmentProfile().IsEmpty()
+            && !db->isDevelopmentEnvironment(),
+            "Default environment is not set") && ok;
         ok = check(db->getEnvironmentSuffix().IsEmpty(),
             "Default environment suffix is empty") && ok;
 
@@ -173,9 +176,16 @@ int main()
 
         db->setEnvironmentProfile("development");
         ok = check(!db->isProductionEnvironment() && !db->isStagingEnvironment(),
-            "setEnvironmentProfile('development') resets to development") && ok;
+            "setEnvironmentProfile('development') is neither production nor staging") && ok;
+        ok = check(db->isDevelopmentEnvironment(),
+            "setEnvironmentProfile('development') sets development environment") && ok;
         ok = check(db->getEnvironmentSuffix().IsEmpty(),
             "Development environment suffix is empty") && ok;
+
+        db->setEnvironmentProfile(wxEmptyString);
+        ok = check(db->getEnvironmentProfile().IsEmpty()
+            && !db->isDevelopmentEnvironment(),
+            "Environment can be reset to not set") && ok;
 
         TestPropertiesObserver observer;
         db->attachObserver(&observer, false);

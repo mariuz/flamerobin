@@ -119,7 +119,7 @@ int main(int argc, char** argv)
 
     bool ok = testMarked("production");
     ok = testMarked("staging") && ok;
-    ok = testUnmarked("development") && ok;
+    ok = testMarked("development") && ok;
     ok = testUnmarked("") && ok;
 
     wxEntryCleanup();
