@@ -46,6 +46,7 @@
 #include "core/URIProcessor.h"
 #include "engine/MetadataLoader.h"
 #include "gui/EmbeddedContents.h"
+#include "gui/EnvironmentMarker.h"
 #include "gui/GUIURIHandlerHelper.h"
 #include "gui/HtmlTemplateProcessor.h"
 #include "gui/MetadataItemPropertiesFrame.h"
@@ -66,6 +67,8 @@ private:
         ptTableIndices, ptDDL, ptPrivileges } pageTypeM;
 
     MetadataItem* objectM;
+    // the database of objectM, observed for changes of its environment
+    Database* databaseM = nullptr;
     bool htmlReloadRequestedM;
     PrintableHtmlWindow* html_window;
 
@@ -83,6 +86,7 @@ public:
 
     MetadataItem* getObservedObject() const;
     MetadataItemPropertiesFrame* getParentFrame();
+    void updateTabEnvironment();
 
     void setPage(const wxString& type);
     void refresh();
@@ -137,6 +141,13 @@ MetadataItemPropertiesPanel::MetadataItemPropertiesPanel(
     // request initial rendering
     requestLoadPage(true);
     objectM->attachObserver(this, true);
+
+    if (DatabasePtr db = object->getDatabase())
+    {
+        databaseM = db.get();
+        // does nothing if the database is the object itself
+        databaseM->attachObserver(this, false);
+    }
 }
 
 MetadataItemPropertiesPanel::~MetadataItemPropertiesPanel()
@@ -242,6 +253,8 @@ void MetadataItemPropertiesPanel::loadPage()
 //! closes window if observed object gets removed (disconnecting, dropping, etc)
 void MetadataItemPropertiesPanel::subjectRemoved(Subject* subject)
 {
+    if (subject == databaseM)
+        databaseM = nullptr;
     // main observed object is getting destroyed
     if (subject == objectM)
     {
@@ -270,6 +283,14 @@ MetadataItemPropertiesFrame* MetadataItemPropertiesPanel::getParentFrame()
     return 0;
 }
 
+void MetadataItemPropertiesPanel::updateTabEnvironment()
+{
+    if (!databaseM)
+        return;
+    if (MetadataItemPropertiesFrame* pf = getParentFrame())
+        pf->setTabEnvironment(this, databaseM->getEnvironmentProfile());
+}
+
 void MetadataItemPropertiesPanel::setPage(const wxString& type)
 {
     if (type == "constraints")
@@ -291,8 +312,18 @@ void MetadataItemPropertiesPanel::setPage(const wxString& type)
 }
 
 //! recreate html page if something changes
-void MetadataItemPropertiesPanel::update(Subject*)
+void MetadataItemPropertiesPanel::update(Subject* subject)
 {
+    if (!objectM)
+        return;
+    if (databaseM && subject == databaseM)
+    {
+        updateTabEnvironment();
+        // the page only depends on its own object
+        if (objectM != databaseM)
+            return;
+    }
+
     Database* db = dynamic_cast<Database*>(objectM);
     if (db && !db->isConnected())
     {
@@ -718,6 +749,16 @@ void MetadataItemPropertiesFrame::setTabTitle(
     notebookM->SetPageText(pg, title);
 }
 
+void MetadataItemPropertiesFrame::setTabEnvironment(
+    MetadataItemPropertiesPanel* panel, const wxString& profile)
+{
+    int pg = notebookM->GetPageIndex(panel);
+    if (pg == wxNOT_FOUND)
+        return;
+    notebookM->SetPageBitmap(pg, getEnvironmentTabIcon(profile));
+    notebookM->SetPageToolTip(pg, getEnvironmentName(profile));
+}
+
 void MetadataItemPropertiesFrame::showPanel(MetadataItemPropertiesPanel* panel,
     const wxString& title)
 {
@@ -726,7 +767,11 @@ void MetadataItemPropertiesFrame::showPanel(MetadataItemPropertiesPanel* panel,
 
     int pg = notebookM->GetPageIndex(panel);
     if (pg == wxNOT_FOUND)
+    {
         notebookM->AddPage(panel, title, true);
+        if (panel)
+            panel->updateTabEnvironment();
+    }
     else
         notebookM->SetSelection(pg);
 

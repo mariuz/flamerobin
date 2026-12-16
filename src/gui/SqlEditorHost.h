@@ -47,6 +47,9 @@ public:
     virtual void selectSqlEditor(wxWindow* contents) = 0;
     virtual void setSqlEditorTitle(wxWindow* contents, const wxString& label,
         const wxString& tooltip) = 0;
+    // Marks the tab with the environment of its database (issue #864)
+    virtual void setSqlEditorEnvironment(wxWindow* contents,
+        const wxString& profile) = 0;
     // Whether the panes of the main window can be moved and floated
     virtual bool hasDockablePanes() const = 0;
     virtual void resetWindowLayout() = 0;

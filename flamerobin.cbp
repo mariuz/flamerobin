@@ -159,6 +159,8 @@
 		<Unit filename="src/gui/DatabaseRegistrationDialog.cpp" />
 		<Unit filename="src/gui/DatabaseRegistrationDialog.h" />
 		<Unit filename="src/gui/EmbeddedContents.h" />
+		<Unit filename="src/gui/EnvironmentMarker.cpp" />
+		<Unit filename="src/gui/EnvironmentMarker.h" />
 		<Unit filename="src/gui/EventWatcherFrame.cpp" />
 		<Unit filename="src/gui/EventWatcherFrame.h" />
 		<Unit filename="src/gui/ExecuteSql.cpp" />

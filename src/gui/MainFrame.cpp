@@ -61,6 +61,7 @@
 #include "gui/DataGeneratorFrame.h"
 #include "gui/DataImportDialog.h"
 #include "gui/DatabaseRegistrationDialog.h"
+#include "gui/EnvironmentMarker.h"
 #include "gui/EventWatcherFrame.h"
 #include "gui/ExecuteSql.h"
 #include "gui/EmbeddedContents.h"
@@ -511,6 +512,16 @@ void MainFrame::setSqlEditorTitle(wxWindow* contents, const wxString& label,
         sqlTabsNotebookM->SetPageText(page, label);
     if (sqlTabsNotebookM->GetPageToolTip(page) != tooltip)
         sqlTabsNotebookM->SetPageToolTip(page, tooltip);
+}
+
+void MainFrame::setSqlEditorEnvironment(wxWindow* contents,
+    const wxString& profile)
+{
+    if (!sqlTabsNotebookM)
+        return;
+    int page = sqlTabsNotebookM->GetPageIndex(contents);
+    if (page != wxNOT_FOUND)
+        sqlTabsNotebookM->SetPageBitmap(page, getEnvironmentTabIcon(profile));
 }
 
 bool MainFrame::hasDockablePanes() const
