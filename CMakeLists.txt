@@ -254,6 +254,7 @@ list(APPEND SOURCE_LIST
         ${SOURCEDIR}/gui/DataImportDialog.cpp
         ${SOURCEDIR}/gui/DataGeneratorFrame.cpp
         ${SOURCEDIR}/gui/EditBlobDialog.cpp
+        ${SOURCEDIR}/gui/EnvironmentMarker.cpp
         ${SOURCEDIR}/gui/EventWatcherFrame.cpp
         ${SOURCEDIR}/gui/ExecuteSql.cpp
         ${SOURCEDIR}/gui/ExecuteSqlFrame.cpp
@@ -429,6 +430,7 @@ list(APPEND HEADER_LIST
         ${SOURCEDIR}/gui/DataGeneratorFrame.h
         ${SOURCEDIR}/gui/EditBlobDialog.h
         ${SOURCEDIR}/gui/EmbeddedContents.h
+        ${SOURCEDIR}/gui/EnvironmentMarker.h
         ${SOURCEDIR}/gui/EventWatcherFrame.h
         ${SOURCEDIR}/gui/ExecuteSql.h
         ${SOURCEDIR}/gui/ExecuteSqlFrame.h
@@ -1346,6 +1348,14 @@ add_executable(base_frame_test
 )
 target_link_libraries(base_frame_test ${wxWidgets_LIBRARIES})
 add_test(NAME base_frame_test COMMAND base_frame_test)
+
+# Marker of the environment in tabs (issue #864).
+add_executable(environment_marker_test
+    ${SOURCEDIR}/gui/EnvironmentMarkerTest.cpp
+    ${SOURCEDIR}/gui/EnvironmentMarker.cpp
+)
+target_link_libraries(environment_marker_test ${wxWidgets_LIBRARIES})
+add_test(NAME environment_marker_test COMMAND environment_marker_test)
 
 # Event forwarding and host discovery for embedded tabs and dockable panes (#841).
 add_executable(embedded_contents_test

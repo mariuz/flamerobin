@@ -81,6 +81,9 @@ private:
     void removePanel(MetadataItemPropertiesPanel* panel);
     void setTabTitle(MetadataItemPropertiesPanel* panel,
         const wxString& title);
+    // marks the tab with the environment of its database (issue #864)
+    void setTabEnvironment(MetadataItemPropertiesPanel* panel,
+        const wxString& profile);
     void showPanel(MetadataItemPropertiesPanel* panel,
         const wxString& title);
 

@@ -214,6 +214,8 @@ public:
     virtual void selectSqlEditor(wxWindow* contents) override;
     virtual void setSqlEditorTitle(wxWindow* contents, const wxString& label,
         const wxString& tooltip) override;
+    virtual void setSqlEditorEnvironment(wxWindow* contents,
+        const wxString& profile) override;
     virtual bool hasDockablePanes() const override;
     virtual void resetWindowLayout() override;
 

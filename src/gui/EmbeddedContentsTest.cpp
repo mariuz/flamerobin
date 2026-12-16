@@ -76,6 +76,8 @@ public:
     virtual void selectSqlEditor(wxWindow*) override {}
     virtual void setSqlEditorTitle(wxWindow*, const wxString&,
         const wxString&) override {}
+    virtual void setSqlEditorEnvironment(wxWindow*,
+        const wxString&) override {}
     virtual bool hasDockablePanes() const override
     {
         return sqlTabsEnabled && dockableEnabled;

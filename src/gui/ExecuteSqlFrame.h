@@ -395,6 +395,7 @@ protected:
     wxPanel* panel_env_banner;
     wxStaticText* label_env_banner;
     void updateEnvironmentBanner();
+    void updateTabEnvironment();
     void setStatusBarWidths();
     void updateConnectionStatus();
     void updateSecurityStatus();
