@@ -74,19 +74,20 @@
 IMPLEMENT_APP(Application)
 
 #ifdef FR_USE_CRASHPAD
-bool startCrashpad()
+// Keeps the crash reports in subfolders of dataDir
+bool startCrashpad(const wxString& dataDir)
 {
     wxFileName handlerPath(wxStandardPaths::Get().GetExecutablePath());
     handlerPath.SetFullName("crashpad_handler.exe");
     base::FilePath handler(handlerPath.GetFullPath().ToStdWstring());
 
-    wxFileName dbPath(wxStandardPaths::Get().GetUserLocalDataDir(), "");
+    wxFileName dbPath(dataDir, "");
     dbPath.AppendDir("crashes");
     if (!wxDirExists(dbPath.GetPath()))
         wxFileName::Mkdir(dbPath.GetPath(), wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL);
     base::FilePath database(dbPath.GetPath().ToStdWstring());
 
-    wxFileName metricsPath(wxStandardPaths::Get().GetUserLocalDataDir(), "");
+    wxFileName metricsPath(dataDir, "");
     metricsPath.AppendDir("crashes_metrics");
     if (!wxDirExists(metricsPath.GetPath()))
         wxFileName::Mkdir(metricsPath.GetPath(), wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL);
@@ -190,8 +191,12 @@ void Application::OnFatalException()
 
 bool Application::OnInit()
 {
+    // first, as a portable installation also keeps its crash reports in the
+    // data folder
+    checkPortableMode();
 #ifdef FR_USE_CRASHPAD
-    startCrashpad();
+    startCrashpad(portableDataDirM.empty()
+        ? wxStandardPaths::Get().GetUserLocalDataDir() : portableDataDirM);
 #endif
 
 #if wxUSE_ON_FATAL_EXCEPTION
@@ -219,7 +224,6 @@ bool Application::OnInit()
     _CrtSetReportFile(_CRT_ASSERT,_CRTDBG_FILE_STDERR);
     wxLogDebug("[FlameRobin] CRT Debug Heap activated - memory leak check ON");
 #endif
-    checkPortableMode();
     checkEnvironment();
     LocaleManager::get().initFromConfig();
     parseCommandLine();
@@ -312,7 +316,8 @@ int Application::OnExit()
 
 void Application::checkPortableMode()
 {
-#ifdef __WXMSW__
+    // not on macOS, where the executable is inside of the signed app bundle
+#if defined(__WXMSW__) || defined(__LINUX__)
     portableDataDirM = PortableSettings::findDataDir(wxFileName(
         wxStandardPaths::Get().GetExecutablePath()).GetPath());
     if (!portableDataDirM.empty())
