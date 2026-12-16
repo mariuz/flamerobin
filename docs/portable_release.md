@@ -45,7 +45,20 @@ If there is a writable folder `data` next to `flamerobin.exe`, FlameRobin keeps 
 - **Updating**: Extract the new version to a new folder and copy the contents of the old `data` folder to the new one.
 - **Other locations**: The command line option `-uh` and the environment variable `FR_USER_HOME` still take priority over the `data` folder.
 - **Passwords**: Passwords stored in the Windows Credential Manager stay on the computer. Passwords saved in `fr_databases.conf` move with the `data` folder, so on a USB drive it is safer to use encrypted passwords or to always enter the password.
-- **Crash reports**: Crash dumps are still written to `%LOCALAPPDATA%\flamerobin`.
+- **Crash reports**: Crash dumps are written to the folder `crashes` inside of the `data` folder, also if `-uh` or `FR_USER_HOME` is used.
+- **Still outside of the `data` folder**: The WebView2 component that shows the property pages keeps its cache in `%LOCALAPPDATA%\flamerobin`, and temporary files are written to the temporary folder of Windows.
+
+### Linux
+
+This also works on Linux, if there is a writable folder `data` next to the `flamerobin` executable. The packages don't contain this folder, so FlameRobin uses `~/.flamerobin` by default. For the `.tar.gz` package, create it in the `bin` folder of the extracted files:
+
+```sh
+mkdir flamerobin-<version>-linux-x64/bin/data
+```
+
+Only do this if you run FlameRobin in place. `install.sh` and `uninstall.sh` delete the whole installation folder when they replace or remove an installation, including a `data` folder in it.
+
+macOS is not supported, because the executable is inside of the app bundle.
 
 ---
 
