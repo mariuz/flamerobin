@@ -1651,6 +1651,21 @@ add_executable(isql_launcher_test
 target_link_libraries(isql_launcher_test ${wxWidgets_LIBRARIES} ${FR_LIBS})
 add_test(NAME isql_launcher_test COMMAND isql_launcher_test)
 
+# Regression test for PR #857 (ArtProvider SVG bundle default sizes for embedded and installed SVGs).
+add_executable(art_provider_bundle_size_test
+    ${SOURCEDIR}/core/ArtProviderBundleSizeTest.cpp
+    ${SOURCEDIR}/core/ArtProvider.cpp
+    ${SOURCEDIR}/gui/FRStyleManager.cpp
+    ${SOURCEDIR}/gui/FRStyle.cpp
+    ${SOURCEDIR}/config/Config.cpp
+    ${SOURCEDIR}/core/Observer.cpp
+    ${SOURCEDIR}/core/Subject.cpp
+    ${SOURCEDIR}/core/FRError.cpp
+    ${SOURCEDIR}/core/StringUtils.cpp
+)
+target_link_libraries(art_provider_bundle_size_test ${wxWidgets_LIBRARIES} ${FR_LIBS})
+add_test(NAME art_provider_bundle_size_test COMMAND art_provider_bundle_size_test)
+
 # Regression test for issue #862 (Database::reconnect preserves open frames/SQL editors and skips full metadata refresh).
 add_executable(database_reconnect_test
     ${SOURCEDIR}/metadata/DatabaseReconnectTest.cpp
