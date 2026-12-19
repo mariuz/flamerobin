@@ -323,6 +323,17 @@ void Application::checkPortableMode()
     if (!portableDataDirM.empty())
         config().setUserHomePath(portableDataDirM);
 #endif
+#if defined(__WXMSW__) && wxUSE_WEBVIEW
+    // WebView2 uses this folder instead of the one wxWidgets passes to it,
+    // which is %LOCALAPPDATA%\flamerobin; it reads the variable when the
+    // first web view is created. A value set by the user is kept.
+    if (!portableDataDirM.empty()
+        && !wxGetEnv("WEBVIEW2_USER_DATA_FOLDER", nullptr))
+    {
+        wxSetEnv("WEBVIEW2_USER_DATA_FOLDER", portableDataDirM
+            + wxFileName::GetPathSeparator() + "webview2");
+    }
+#endif
 }
 
 void Application::offerToCopySettings()
