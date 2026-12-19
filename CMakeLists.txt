@@ -1444,6 +1444,17 @@ add_executable(code_template_alias_test
 target_link_libraries(code_template_alias_test ${wxWidgets_LIBRARIES} ${FR_LIBS})
 add_test(NAME code_template_alias_test COMMAND code_template_alias_test)
 
+add_executable(load_entire_file_test
+    ${SOURCEDIR}/core/LoadEntireFileTest.cpp
+    ${SOURCEDIR}/config/Config.cpp
+    ${SOURCEDIR}/core/Observer.cpp
+    ${SOURCEDIR}/core/Subject.cpp
+    ${SOURCEDIR}/core/FRError.cpp
+    ${SOURCEDIR}/core/StringUtils.cpp
+)
+target_link_libraries(load_entire_file_test ${wxWidgets_LIBRARIES} ${FR_LIBS})
+add_test(NAME load_entire_file_test COMMAND load_entire_file_test)
+
 add_executable(printable_html_window_test
     ${SOURCEDIR}/gui/controls/PrintableHtmlWindowTest.cpp
     ${SOURCEDIR}/gui/controls/PrintableHtmlWindow.cpp
