@@ -32,6 +32,7 @@
 
 #include <wx/artprov.h>
 #include <wx/dataobj.h>
+#include <wx/display.h>
 #include <wx/dnd.h>
 #include <wx/imaglist.h>
 
@@ -199,16 +200,48 @@ class DBHTreeImageList: public wxImageList
 {
 private:
     std::map<wxArtID, int> artIdIndicesM;
+    double scaleM;
+    int logicalSizeM;
     void addImage(const wxArtID& art);
 public:
-    DBHTreeImageList();
+    explicit DBHTreeImageList(const wxWindow* window);
 
-    static DBHTreeImageList& get();
+    static DBHTreeImageList& get(const wxWindow* window = nullptr);
     int getImageIndex(const wxArtID& id);
 };
 
-DBHTreeImageList::DBHTreeImageList()
-    : wxImageList(16, 16)
+namespace
+{
+// the scale of the screen where the tree images have to follow it, else 1
+double getTreeImageScale(const wxWindow* window)
+{
+#ifdef __WXGTK3__
+    double scale = window ? window->GetContentScaleFactor() : 1.0;
+    if (wxDisplay::GetCount() > 0)
+    {
+        const wxDisplay display = window ? wxDisplay(window) : wxDisplay();
+        if (display.IsOk())
+            scale = std::max(scale, display.GetScaleFactor());
+    }
+    return scale > 0.0 ? scale : 1.0;
+#else
+    wxUnusedVar(window);
+    return 1.0;
+#endif
+}
+
+// in logical pixels, as the image list wants it
+int getTreeImageSize(double scale)
+{
+    return scale > 1.0 ? 24 : 16;
+}
+}
+
+DBHTreeImageList::DBHTreeImageList(const wxWindow* window)
+    : wxImageList(getTreeImageSize(getTreeImageScale(window)),
+          getTreeImageSize(getTreeImageScale(window))),
+      scaleM(getTreeImageScale(window)),
+      logicalSizeM(getTreeImageSize(scaleM))
 {
     addImage(ART_Object);
     addImage(ART_Column);
@@ -278,9 +311,9 @@ DBHTreeImageList::DBHTreeImageList()
     addImage(ART_Views);
 }
 
-/*static*/ DBHTreeImageList& DBHTreeImageList::get()
+/*static*/ DBHTreeImageList& DBHTreeImageList::get(const wxWindow* window)
 {
-    static DBHTreeImageList til;
+    static DBHTreeImageList til(window);
     return til;
 }
 
@@ -288,10 +321,21 @@ void DBHTreeImageList::addImage(const wxArtID& art)
 {
     wxSize size = wxArtProvider::GetSizeHint(wxART_OTHER);
     if (size == wxDefaultSize)
-        size = wxSize(16, 16);
-    wxBitmap bmp(wxArtProvider::GetBitmap(art, wxART_OTHER, size));
+        size = wxSize(logicalSizeM, logicalSizeM);
+    wxBitmap bmp;
+    if (scaleM > 1.0)
+    {
+        // render at the physical size, then say what scale that is
+        const int px = wxRound(logicalSizeM * scaleM);
+        size = wxSize(px, px);
+        bmp = wxArtProvider::GetBitmapBundle(art, wxART_OTHER, size).GetBitmap(size);
+    }
+    else
+        bmp = wxArtProvider::GetBitmap(art, wxART_OTHER, size);
     if (!bmp.IsOk())
         return;
+    if (scaleM > 1.0)
+        bmp.SetScaleFactor(scaleM);
     artIdIndicesM[art] = Add(bmp);
 }
 
@@ -1532,7 +1576,7 @@ DBHTreeControl::DBHTreeControl(wxWindow* parent, const wxPoint& pos,
     // create copy of static image list, set to be autodeleted
     AssignImageList(new wxImageList(DBHTreeImageList::get()));
 */
-    SetImageList(&DBHTreeImageList::get());
+    SetImageList(&DBHTreeImageList::get(this));
 
     defaultFontM = GetFont();
     DBHTreeConfigCache::get().attachObserver(this, true);
