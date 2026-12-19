@@ -46,7 +46,8 @@ If there is a writable folder `data` next to `flamerobin.exe`, FlameRobin keeps 
 - **Other locations**: The command line option `-uh` and the environment variable `FR_USER_HOME` still take priority over the `data` folder.
 - **Passwords**: Passwords stored in the Windows Credential Manager stay on the computer. Passwords saved in `fr_databases.conf` move with the `data` folder, so on a USB drive it is safer to use encrypted passwords or to always enter the password.
 - **Crash reports**: Crash dumps are written to the folder `crashes` inside of the `data` folder, also if `-uh` or `FR_USER_HOME` is used.
-- **Still outside of the `data` folder**: The WebView2 component that shows the property pages keeps its cache in `%LOCALAPPDATA%\flamerobin`, and temporary files are written to the temporary folder of Windows.
+- **WebView2**: The component that shows the property pages keeps its cache in the folder `webview2` inside of the `data` folder, also if `-uh` or `FR_USER_HOME` is used. If FlameRobin is closed, this folder can be deleted, and you don't have to copy it when you update. The environment variable `WEBVIEW2_USER_DATA_FOLDER` takes priority. Earlier versions left the cache in `%LOCALAPPDATA%\flamerobin\EBWebView`, which can be deleted if no installed FlameRobin uses it.
+- **Still outside of the `data` folder**: Temporary files are written to the temporary folder of Windows.
 
 ### Linux
 
