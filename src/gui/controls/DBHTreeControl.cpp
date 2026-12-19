@@ -31,10 +31,10 @@
 #endif
 
 #include <wx/artprov.h>
+#include <wx/bmpbndl.h>
 #include <wx/dataobj.h>
 #include <wx/display.h>
 #include <wx/dnd.h>
-#include <wx/imaglist.h>
 
 #include <algorithm>
 #include <map>
@@ -195,21 +195,6 @@ void DBHTreeConfigCache::update(Subject* subject)
     loadFromConfig();
 }
 
-// DBHTreeImageList class
-class DBHTreeImageList: public wxImageList
-{
-private:
-    std::map<wxArtID, int> artIdIndicesM;
-    double scaleM;
-    int logicalSizeM;
-    void addImage(const wxArtID& art);
-public:
-    explicit DBHTreeImageList(const wxWindow* window);
-
-    static DBHTreeImageList& get(const wxWindow* window = nullptr);
-    int getImageIndex(const wxArtID& id);
-};
-
 namespace
 {
 // the scale of the screen where the tree images have to follow it, else 1
@@ -230,18 +215,30 @@ double getTreeImageScale(const wxWindow* window)
 #endif
 }
 
-// in logical pixels, as the image list wants it
-int getTreeImageSize(double scale)
+// in logical pixels, the bundles are drawn for the scale of the window
+int getTreeImageSize(const wxWindow* window)
 {
-    return scale > 1.0 ? 24 : 16;
+    return getTreeImageScale(window) > 1.0 ? 24 : 16;
 }
 }
 
-DBHTreeImageList::DBHTreeImageList(const wxWindow* window)
-    : wxImageList(getTreeImageSize(getTreeImageScale(window)),
-          getTreeImageSize(getTreeImageScale(window))),
-      scaleM(getTreeImageScale(window)),
-      logicalSizeM(getTreeImageSize(scaleM))
+// DBHTreeImages class: the images of the tree nodes and their indices, which
+// are the same for all sizes
+class DBHTreeImages
+{
+private:
+    std::vector<wxArtID> artIdsM;
+    std::map<wxArtID, int> artIdIndicesM;
+    static wxBitmapBundle getBundle(const wxArtID& art, int logicalSize);
+    void addImage(const wxArtID& art);
+    DBHTreeImages();
+public:
+    static DBHTreeImages& get();
+    int getImageIndex(const wxArtID& id) const;
+    wxVector<wxBitmapBundle> getBundles(int logicalSize) const;
+};
+
+DBHTreeImages::DBHTreeImages()
 {
     addImage(ART_Object);
     addImage(ART_Column);
@@ -311,40 +308,41 @@ DBHTreeImageList::DBHTreeImageList(const wxWindow* window)
     addImage(ART_Views);
 }
 
-/*static*/ DBHTreeImageList& DBHTreeImageList::get(const wxWindow* window)
+/*static*/ DBHTreeImages& DBHTreeImages::get()
 {
-    static DBHTreeImageList til(window);
-    return til;
+    static DBHTreeImages images;
+    return images;
 }
 
-void DBHTreeImageList::addImage(const wxArtID& art)
+/*static*/ wxBitmapBundle DBHTreeImages::getBundle(const wxArtID& art,
+    int logicalSize)
 {
-    wxSize size = wxArtProvider::GetSizeHint(wxART_OTHER);
-    if (size == wxDefaultSize)
-        size = wxSize(logicalSizeM, logicalSizeM);
-    wxBitmap bmp;
-    if (scaleM > 1.0)
-    {
-        // render at the physical size, then say what scale that is
-        const int px = wxRound(logicalSizeM * scaleM);
-        size = wxSize(px, px);
-        bmp = wxArtProvider::GetBitmapBundle(art, wxART_OTHER, size).GetBitmap(size);
-    }
-    else
-        bmp = wxArtProvider::GetBitmap(art, wxART_OTHER, size);
-    if (!bmp.IsOk())
+    return wxArtProvider::GetBitmapBundle(art, wxART_OTHER,
+        wxSize(logicalSize, logicalSize));
+}
+
+void DBHTreeImages::addImage(const wxArtID& art)
+{
+    if (!getBundle(art, 16).IsOk())
         return;
-    if (scaleM > 1.0)
-        bmp.SetScaleFactor(scaleM);
-    artIdIndicesM[art] = Add(bmp);
+    artIdIndicesM[art] = static_cast<int>(artIdsM.size());
+    artIdsM.push_back(art);
 }
 
-int DBHTreeImageList::getImageIndex(const wxArtID& id)
+int DBHTreeImages::getImageIndex(const wxArtID& id) const
 {
     std::map<wxArtID, int>::const_iterator it = artIdIndicesM.find(id);
     if (it != artIdIndicesM.end())
         return (*it).second;
     return -1;
+}
+
+wxVector<wxBitmapBundle> DBHTreeImages::getBundles(int logicalSize) const
+{
+    wxVector<wxBitmapBundle> bundles;
+    for (const wxArtID& art : artIdsM)
+        bundles.push_back(getBundle(art, logicalSize));
+    return bundles;
 }
 
 // DBHTreeItemVisitor class
@@ -456,7 +454,7 @@ void DBHTreeItemVisitor::setNodeProperties(const MetadataItem& metadataItem,
     // see below
     //nodeTextBoldM = false;
 
-    nodeImageIndexM = DBHTreeImageList::get().getImageIndex(artId);
+    nodeImageIndexM = DBHTreeImages::get().getImageIndex(artId);
 
     size_t childCount = metadataItem.getChildrenCount();
     // fix the annoying inconsistency where the font style of a node
@@ -1570,13 +1568,9 @@ DBHTreeControl::DBHTreeControl(wxWindow* parent, const wxPoint& pos,
     : wxTreeCtrl(parent, ID_tree_ctrl, pos, size, style), Observer()
 {
     allowContextMenuM = true;
-/*  FIXME: dows not play nice with wxGenericImageList...
-           need to check whether sharing the image list has bad side-effects!
-
-    // create copy of static image list, set to be autodeleted
-    AssignImageList(new wxImageList(DBHTreeImageList::get()));
-*/
-    SetImageList(&DBHTreeImageList::get(this));
+    imageSizeM = getTreeImageSize(this);
+    SetImages(DBHTreeImages::get().getBundles(imageSizeM));
+    Bind(wxEVT_DPI_CHANGED, &DBHTreeControl::OnDPIChanged, this);
 
     defaultFontM = GetFont();
     DBHTreeConfigCache::get().attachObserver(this, true);
@@ -1585,6 +1579,19 @@ DBHTreeControl::DBHTreeControl(wxWindow* parent, const wxPoint& pos,
 DBHTreeControl::~DBHTreeControl()
 {
     DBHTreeConfigCache::get().detachObserver(this);
+}
+
+//! wxTreeCtrl redraws the images for the new scale itself, but their logical
+//  size may have to change too
+void DBHTreeControl::OnDPIChanged(wxDPIChangedEvent& event)
+{
+    const int imageSize = getTreeImageSize(this);
+    if (imageSize != imageSizeM)
+    {
+        imageSizeM = imageSize;
+        SetImages(DBHTreeImages::get().getBundles(imageSizeM));
+    }
+    event.Skip();
 }
 
 void DBHTreeControl::update(Subject*)
