@@ -12,6 +12,7 @@ Crashpad writes minidump files (with `.dmp` extension) locally. They are stored 
 
 * **Windows**: `%LOCALAPPDATA%\FlameRobin\crashes\pending` or `%LOCALAPPDATA%\FlameRobin\crashes\completed`
   *(Typically: `C:\Users\<Username>\AppData\Local\FlameRobin\crashes`)*
+* **Windows, portable version**: `data\crashes` next to `flamerobin.exe`, if the `data` folder exists and is writable
 
 Inside this directory, Crashpad maintains a structured database containing metadata and the raw `.dmp` files.
 

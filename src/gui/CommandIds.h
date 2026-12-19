@@ -88,6 +88,9 @@ enum {
     DataGrid_AutofitColumns,
     DataGrid_AutofitRows,
     Query_Cancel,
+    // an SQL editor between a tab of the main window and its own window
+    View_MoveToWindow,
+    Query_Reconnect,
 
     Menu_RegisterServer = 600,
     Menu_Manual,
@@ -210,6 +213,9 @@ enum {
         Menu_ScriptAsAlter,
         Menu_ScriptAsDrop,
         Menu_ScriptAsExecute,
+
+        // dockable panes of the main window (#841)
+        Menu_ResetWindowLayout,
 
         // 100 templates
         Menu_TemplateFirst = 800, 

@@ -125,7 +125,9 @@ private:
     wxButton* browserM;
     wxButton* closeM;
     wxWebView* webViewM = nullptr;
+#if wxUSE_WEBVIEW
     std::unique_ptr<BenchmarkReportPage> reportPageM;
+#endif
     wxTextCtrl* textM = nullptr;
     wxString viewNameM;
     bool lockedM = false;
@@ -148,9 +150,9 @@ private:
 #if wxUSE_WEBVIEW
     bool runScript(const wxString& script, wxString* result);
     void restoreState();
-#endif
     void OnPageLoaded(wxWebViewEvent& event);
     void OnScriptMessage(wxWebViewEvent& event);
+#endif
 
     // the last pages that were made: making one without private
     // information takes up to a second

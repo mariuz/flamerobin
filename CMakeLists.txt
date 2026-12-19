@@ -188,6 +188,7 @@ list(APPEND SOURCE_LIST
         ${SOURCEDIR}/config/DatabaseConfig.cpp
         ${SOURCEDIR}/config/LocaleManager.cpp
         ${SOURCEDIR}/config/LocalSettings.cpp
+        ${SOURCEDIR}/config/PortableSettings.cpp
         ${SOURCEDIR}/engine/db/DatabaseFactory.cpp
 
         ${SOURCEDIR}/engine/db/fbcpp/FbCppDatabase.cpp
@@ -371,6 +372,7 @@ list(APPEND HEADER_LIST
         ${SOURCEDIR}/config/DatabaseConfig.h
         ${SOURCEDIR}/config/LocaleManager.h
         ${SOURCEDIR}/config/LocalSettings.h
+        ${SOURCEDIR}/config/PortableSettings.h
         ${SOURCEDIR}/engine/db/DatabaseBackend.h
         ${SOURCEDIR}/engine/db/IDatabase.h
         ${SOURCEDIR}/engine/db/ITransaction.h
@@ -426,6 +428,7 @@ list(APPEND HEADER_LIST
         ${SOURCEDIR}/gui/DataImportDialog.h
         ${SOURCEDIR}/gui/DataGeneratorFrame.h
         ${SOURCEDIR}/gui/EditBlobDialog.h
+        ${SOURCEDIR}/gui/EmbeddedContents.h
         ${SOURCEDIR}/gui/EventWatcherFrame.h
         ${SOURCEDIR}/gui/ExecuteSql.h
         ${SOURCEDIR}/gui/ExecuteSqlFrame.h
@@ -446,6 +449,7 @@ list(APPEND HEADER_LIST
         ${SOURCEDIR}/gui/PreferencesDialog.h
         ${SOURCEDIR}/gui/PreferencesDialogStyle.h
         ${SOURCEDIR}/gui/PrivilegesDialog.h
+        ${SOURCEDIR}/gui/PropertiesPaneHost.h
         ${SOURCEDIR}/gui/ProgressDialog.h
         ${SOURCEDIR}/gui/ReorderFieldsDialog.h
         ${SOURCEDIR}/gui/ReplicationStatusFrame.h
@@ -1343,6 +1347,13 @@ add_executable(base_frame_test
 target_link_libraries(base_frame_test ${wxWidgets_LIBRARIES})
 add_test(NAME base_frame_test COMMAND base_frame_test)
 
+# Event forwarding and host discovery for embedded tabs and dockable panes (#841).
+add_executable(embedded_contents_test
+    ${SOURCEDIR}/gui/EmbeddedContentsTest.cpp
+)
+target_link_libraries(embedded_contents_test ${wxWidgets_LIBRARIES})
+add_test(NAME embedded_contents_test COMMAND embedded_contents_test)
+
 # Preference for the number of rows in the completion list (issue #835, PR #842).
 add_executable(completion_list_rows_test
     ${SOURCEDIR}/gui/controls/CompletionListRowsTest.cpp
@@ -1395,6 +1406,18 @@ add_executable(uri_processor_test
 )
 target_link_libraries(uri_processor_test ${wxWidgets_LIBRARIES} ${FR_LIBS})
 add_test(NAME uri_processor_test COMMAND uri_processor_test)
+
+add_executable(portable_settings_test
+    ${SOURCEDIR}/config/PortableSettingsTest.cpp
+    ${SOURCEDIR}/config/PortableSettings.cpp
+    ${SOURCEDIR}/config/Config.cpp
+    ${SOURCEDIR}/core/Observer.cpp
+    ${SOURCEDIR}/core/Subject.cpp
+    ${SOURCEDIR}/core/FRError.cpp
+    ${SOURCEDIR}/sql/TestStringUtils.cpp
+)
+target_link_libraries(portable_settings_test ${wxWidgets_LIBRARIES} ${FR_LIBS})
+add_test(NAME portable_settings_test COMMAND portable_settings_test)
 
 add_executable(master_password_test
     ${SOURCEDIR}/metadata/MasterPasswordTest.cpp
@@ -1642,6 +1665,14 @@ add_executable(art_provider_bundle_size_test
 )
 target_link_libraries(art_provider_bundle_size_test ${wxWidgets_LIBRARIES} ${FR_LIBS})
 add_test(NAME art_provider_bundle_size_test COMMAND art_provider_bundle_size_test)
+
+# Regression test for issue #862 (Database::reconnect preserves open frames/SQL editors and skips full metadata refresh).
+add_executable(database_reconnect_test
+    ${SOURCEDIR}/metadata/DatabaseReconnectTest.cpp
+    ${METADATA_DB_TEST_SOURCES}
+)
+target_link_libraries(database_reconnect_test fb-cpp::fb-cpp ${wxWidgets_LIBRARIES} ${FR_LIBS})
+add_test(NAME database_reconnect_test COMMAND database_reconnect_test)
 
 # Tests that use a Firebird server if IBPP_TEST_SERVER is set, run only these
 # with "ctest -L firebird".

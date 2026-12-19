@@ -1,5 +1,8 @@
 name: Build FlameRobin Snap
 
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
 on:
   push:
     branches: [ master, dev ]
@@ -22,9 +25,38 @@ jobs:
           submodules: recursive
           fetch-depth: 0
 
+      - name: Restore vcpkg binaries
+        id: cache-vcpkg
+        uses: actions/cache/restore@v6
+        with:
+          path: vcpkg_archives
+          key: ${{ runner.os }}-snap-vcpkg-bin-${{ hashFiles('vcpkg.json', 'snap/snapcraft.yaml', 'ports/**') }}
+          restore-keys: |
+            ${{ runner.os }}-snap-vcpkg-bin-
+            ${{ runner.os }}-vcpkg-bin-
+
+      - name: Prepare vcpkg binary cache directory
+        run: |
+          mkdir -p vcpkg_archives
+          chmod -R a+rwX vcpkg_archives
+
       - name: Build Snap
         uses: snapcore/action-build@v1
         id: build
+
+      - name: Fix vcpkg cache permissions
+        if: always()
+        run: |
+          if [ -d vcpkg_archives ]; then
+            sudo chown -R "$(id -u):$(id -g)" vcpkg_archives
+          fi
+
+      - name: Save vcpkg binaries
+        if: always() && steps.cache-vcpkg.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: vcpkg_archives
+          key: ${{ steps.cache-vcpkg.outputs.cache-primary-key }}
 
       - name: Upload Snap artifact
         uses: actions/upload-artifact@v7

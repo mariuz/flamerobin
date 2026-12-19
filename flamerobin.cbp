@@ -107,6 +107,8 @@
 		<Unit filename="src/config/Config.h" />
 		<Unit filename="src/config/DatabaseConfig.cpp" />
 		<Unit filename="src/config/DatabaseConfig.h" />
+		<Unit filename="src/config/PortableSettings.cpp" />
+		<Unit filename="src/config/PortableSettings.h" />
 		<Unit filename="src/core/ArtProvider.cpp" />
 		<Unit filename="src/core/ArtProvider.h" />
 		<Unit filename="src/core/FRError.cpp" />
@@ -158,6 +160,7 @@
 		<Unit filename="src/gui/DataGeneratorFrame.h" />
 		<Unit filename="src/gui/DatabaseRegistrationDialog.cpp" />
 		<Unit filename="src/gui/DatabaseRegistrationDialog.h" />
+		<Unit filename="src/gui/EmbeddedContents.h" />
 		<Unit filename="src/gui/EventWatcherFrame.cpp" />
 		<Unit filename="src/gui/EventWatcherFrame.h" />
 		<Unit filename="src/gui/ExecuteSql.cpp" />
@@ -180,6 +183,7 @@
 		<Unit filename="src/gui/PreferencesDialog.h" />
 		<Unit filename="src/gui/PreferencesDialogSettings.cpp" />
 		<Unit filename="src/gui/PrivilegesDialog.cpp" />
+		<Unit filename="src/gui/PropertiesPaneHost.h" />
 		<Unit filename="src/gui/PrivilegesDialog.h" />
 		<Unit filename="src/gui/ProgressDialog.cpp" />
 		<Unit filename="src/gui/ProgressDialog.h" />

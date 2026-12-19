@@ -34,6 +34,7 @@
 
 #include "gui/BaseFrame.h"
 #include "gui/GUIURIHandlerHelper.h"
+#include "gui/PropertiesPaneHost.h"
 #include "gui/SqlEditorHost.h"
 #include "metadata/MetadataClasses.h"
 #include "metadata/MetadataItemURIHandlerHelper.h"
@@ -50,7 +51,7 @@ class wxFileName;
 
 class MainFrame: public BaseFrame, private URIHandler,
     private MetadataItemURIHandlerHelper, private GUIURIHandlerHelper,
-    public SqlEditorHost
+    public SqlEditorHost, public PropertiesPaneHost
 {
 public:
     // menu handling events
@@ -213,9 +214,34 @@ public:
     virtual void selectSqlEditor(wxWindow* contents) override;
     virtual void setSqlEditorTitle(wxWindow* contents, const wxString& label,
         const wxString& tooltip) override;
+    virtual bool hasDockablePanes() const override;
+    virtual void resetWindowLayout() override;
+
+    // PropertiesPaneHost: property pages in dockable panes (#841)
+    virtual bool showsPropertiesInPanes() const override;
+    virtual void addPropertiesPane(wxWindow* contents,
+        const wxString& caption) override;
+    virtual void removePropertiesPane(wxWindow* contents) override;
+    virtual void showPropertiesPane(wxWindow* contents) override;
+    virtual void setPropertiesPaneCaption(wxWindow* contents,
+        const wxString& caption) override;
 private:
     // read once, the preference takes effect after a restart
     bool sqlTabsM = false;
+    bool dockableM = false;
+    // the layout after start, for "Reset window layout"
+    wxString defaultPerspectiveM;
+    // where the last property pane was, for the next one
+    wxString propertiesPaneInfoM;
+    int propertiesPaneCountM = 0;
+    wxAuiPaneInfo getDefaultPropertiesPaneInfo() const;
+    bool isPropertiesPane(const wxAuiPaneInfo& pane) const;
+    void rememberPropertiesPane(const wxAuiPaneInfo& pane);
+    void keepPaneOnScreen(wxAuiPaneInfo& pane) const;
+    void fixPanesAfterLoad();
+    void OnPaneClose(wxAuiManagerEvent& event);
+    void OnSqlTabRightUp(wxAuiNotebookEvent& event);
+    void OnMenuResetWindowLayout(wxCommandEvent& event);
     wxAuiManager auiManagerM;
     wxAuiNotebook* sqlTabsNotebookM = nullptr;
     // the editor whose menu bar is shown, or nullptr for the main menus
@@ -280,6 +306,8 @@ protected:
 
     virtual const wxString getName() const;
     virtual const wxRect getDefaultRect() const;
+    virtual void doReadConfigSettings(const wxString& prefix) override;
+    virtual void doWriteConfigSettings(const wxString& prefix) const override;
     DECLARE_EVENT_TABLE()
 };
 

@@ -1259,25 +1259,156 @@ void Database::drop()
     setDisconnected();
 }
 
+bool Database::establishDALConnection(const wxString& password,
+    ProgressIndicator* indicator)
+{
+    if (indicator)
+    {
+        indicator->doShow();
+        indicator->initProgressIndeterminate(_("Establishing connection..."));
+    }
+
+    const bool useUserNamePwd = !authenticationModeM.getIgnoreUsernamePassword();
+    const std::string connStr = wx2std(getConnectionString());
+    const std::string user = useUserNamePwd ? wx2std(getUsername()) : "";
+    const std::string pass = useUserNamePwd ? wx2std(password) : "";
+    const std::string role = wx2std(getRole());
+    const std::string charset = wx2std(getConnectionCharset());
+    const std::string clientLib = wx2std(getClientLibrary());
+    const std::string cryptKey = wx2std(getCryptKeyData());
+    fr::IDatabasePtr dal = databaseDAL_M;
+
+    auto doConnect = [dal, connStr, user, pass, role, charset, clientLib, cryptKey]() {
+        dal->setConnectionString(connStr);
+        dal->setCredentials(user, pass);
+        dal->setRole(role);
+        dal->setCharset(charset);
+        dal->setClientLibrary(clientLib);
+        dal->setCryptKeyData(cryptKey);
+        dal->connect();
+    };
+
+    if (indicator)
+    {
+        // Detach the worker thread so the UI can remain responsive and cancel a
+        // blocked TCP connect; all inputs in doConnect are captured by value.
+        std::promise<void> promise;
+        auto future = promise.get_future();
+        std::thread thread([doConnect](std::promise<void> p) {
+            try
+            {
+                doConnect();
+                p.set_value();
+            }
+            catch (...)
+            {
+                try
+                {
+                    p.set_exception(std::current_exception());
+                }
+                catch (...)
+                {
+                }
+            }
+        }, std::move(promise));
+        thread.detach();
+
+        while (future.wait_for(std::chrono::milliseconds(50)) == std::future_status::timeout)
+        {
+            indicator->stepProgress();
+            if (indicator->isCanceled())
+                return false;
+        }
+        // Rethrows in this thread if doConnect() failed.
+        future.get();
+    }
+    else
+    {
+        doConnect();
+    }
+
+    return dal->isConnected();
+}
+
 void Database::reconnect()
 {
-    // Fully tear down the existing connection state first so that connect()
-    // does not early-return because connectedM is still true.  setDisconnected()
-    // resets connectedM, clears all metadata collections and notifies observers,
-    // so the tree collapses cleanly before the new connection is established.
-    // We also attempt a low-level disconnect to release the stale handle on the
-    // server side (it may fail if the network is already gone – that is fine).
-    try { databaseDAL_M->disconnect(); } catch (...) {}
-    setDisconnected();
-    // connect() checks connectedM, which is now false, so it will proceed with
-    // a full connection including reinitialising all metadata collections.
     wxString pass = getDecryptedPassword();
     if (authenticationModeM.getUseEncryptedPassword()
         && !getRawPassword().IsEmpty() && pass.IsEmpty())
     {
         return;
     }
-    connect(pass);
+    reconnect(pass, 0);
+}
+
+void Database::reconnect(const wxString& password, ProgressIndicator* indicator)
+{
+    if (!connectedM)
+    {
+        connect(password, indicator);
+        return;
+    }
+
+    // Re-establish only the underlying attachment without calling
+    // setDisconnected() or reloading all metadata collections: open SQL editors
+    // (and any unsaved SQL) and property windows stay open, and Reconnect stays
+    // distinct from Refresh (issue #862).
+    delete metadataLoaderM;
+    metadataLoaderM = 0;
+
+    try { databaseDAL_M->disconnect(); } catch (...) {}
+
+    try
+    {
+        if (!establishDALConnection(password, indicator))
+            return;
+
+        securityStatusCachedM = false;
+        securityStatusHasAuthMethodM = false;
+        if (authenticationModeM.getUseEncryptedPassword()
+            && !connectionCredentialsM && !credentialsM.getPassword().IsEmpty())
+        {
+            MasterPassword::setVerified(true);
+        }
+
+        createCharsetConverter();
+        dialectM = databaseDAL_M->getDialect();
+        try
+        {
+            loadDatabaseInfoFromEngine();
+        }
+        catch (...)
+        {
+        }
+
+        if (indicator)
+            indicator->initProgress(_("Complete"), 1, 1);
+
+        notifyObservers();
+    }
+    catch (const CancelProgressException&)
+    {
+        throw;
+    }
+    catch (const std::exception& e)
+    {
+        if (authenticationModeM.getUseEncryptedPassword()
+            && !connectionCredentialsM && !MasterPassword::isVerified())
+        {
+            MasterPassword::reset();
+        }
+        explainEmbeddedFallback(e);
+        throw;
+    }
+    catch (...)
+    {
+        if (authenticationModeM.getUseEncryptedPassword()
+            && !connectionCredentialsM && !MasterPassword::isVerified())
+        {
+            MasterPassword::reset();
+        }
+        throw;
+    }
 }
 
 // the caller of this function should check whether the database object has the
@@ -1291,73 +1422,7 @@ void Database::connect(const wxString& password, ProgressIndicator* indicator)
     //SubjectLocker lock(this);
     try
     {
-        if (indicator)
-        {
-            indicator->doShow();
-            indicator->initProgressIndeterminate("Establishing connection...");
-        }
-
-        // databaseM.clear(); removed
-
-        auto connect = [this, &password]() {
-            bool useUserNamePwd = !authenticationModeM.getIgnoreUsernamePassword();
-
-            databaseDAL_M->setConnectionString(wx2std(getConnectionString()));
-            databaseDAL_M->setCredentials(
-                (useUserNamePwd ? wx2std(getUsername()) : ""),
-                (useUserNamePwd ? wx2std(password) : "")
-            );
-            databaseDAL_M->setRole(wx2std(getRole()));
-            databaseDAL_M->setCharset(wx2std(getConnectionCharset()));
-            databaseDAL_M->setClientLibrary(wx2std(getClientLibrary()));
-            databaseDAL_M->setCryptKeyData(wx2std(getCryptKeyData()));
-
-            databaseDAL_M->connect();
-        };
-
-        if (indicator)
-        {
-            // We can't just do a std::async here, we need to detach the thread to allow for user canceling
-            std::promise<void> promise;
-            auto future = promise.get_future();
-            std::thread thread([&connect](std::promise<void> p) {
-                try {
-                    connect();
-                    p.set_value();
-                }
-                catch (...) {
-                    try {
-                        p.set_exception(std::current_exception());
-                    }
-                    catch (...) {} // set_exception() may throw too, apparently
-                }
-            }, std::move(promise));
-            thread.detach();  // No use for this, just using the future
-
-            while (future.wait_for(std::chrono::milliseconds(50)) == std::future_status::timeout)
-            {
-                indicator->stepProgress();
-                if (indicator->isCanceled())
-                {
-                    // There is no safe, clean way to kill the thread. So it will continue in
-                    // the background, and clean itself up when done.
-                    // If user quits app before then, technically 'undefined behaviour' in the
-                    // C++ standard, but all the main OS's just quietly kill the thread and
-                    // release resources.
-                    break;
-                }
-            }
-            if (!indicator->isCanceled())
-            {
-                // Will throw exception in this thread context if Connect() call failed
-                future.get();
-            }
-        } else
-        {
-            connect();
-        }
-
-        if (databaseDAL_M->isConnected())
+        if (establishDALConnection(password, indicator))
         {
             connectedM = true;
             securityStatusCachedM = false;

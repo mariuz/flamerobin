@@ -40,6 +40,23 @@ parts:
       ./vcpkg/bootstrap-vcpkg.sh -disableMetrics
     override-build: |
       export VCPKG_ROOT="$SNAPCRAFT_PART_SRC/vcpkg"
+      if [ -d /root/project/vcpkg_archives ] && touch /root/project/vcpkg_archives/.probe 2>/dev/null; then
+        rm -f /root/project/vcpkg_archives/.probe
+        export VCPKG_DEFAULT_BINARY_CACHE="/root/project/vcpkg_archives"
+      elif [ -d "$SNAPCRAFT_PART_SRC/vcpkg_archives" ]; then
+        export VCPKG_DEFAULT_BINARY_CACHE="$SNAPCRAFT_PART_SRC/vcpkg_archives"
+      fi
+      for i in 1 2 3; do
+        if "$VCPKG_ROOT/vcpkg" install --x-manifest-root="$SNAPCRAFT_PART_SRC" --x-install-root="$SNAPCRAFT_PART_BUILD/vcpkg_installed"; then
+          break
+        fi
+        if [ "$i" -eq 3 ]; then
+          echo "vcpkg install failed after 3 attempts"
+          exit 1
+        fi
+        echo "vcpkg install failed, retrying in 10 seconds..."
+        sleep 10
+      done
       craftctl default
       
       # Extract version for adopt-info

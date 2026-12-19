@@ -29,7 +29,9 @@
 #endif
 
 #include <wx/cmdline.h>
+#include <wx/filename.h>
 #include <wx/settings.h>
+#include <wx/stdpaths.h>
 #include <wx/sysopt.h>
 #include <wx/utils.h>
 
@@ -37,6 +39,7 @@
 
 #include "config/Config.h"
 #include "config/LocaleManager.h"
+#include "config/PortableSettings.h"
 #include "core/FRError.h"
 #include "core/StringUtils.h"
 #include "engine/db/DatabaseFactory.h"
@@ -66,26 +69,25 @@
 #include "client/crashpad_client.h"
 #include "client/crash_report_database.h"
 #include "client/settings.h"
-#include <wx/stdpaths.h>
-#include <wx/filename.h>
 #endif
 
 IMPLEMENT_APP(Application)
 
 #ifdef FR_USE_CRASHPAD
-bool startCrashpad()
+// Keeps the crash reports in subfolders of dataDir
+bool startCrashpad(const wxString& dataDir)
 {
     wxFileName handlerPath(wxStandardPaths::Get().GetExecutablePath());
     handlerPath.SetFullName("crashpad_handler.exe");
     base::FilePath handler(handlerPath.GetFullPath().ToStdWstring());
 
-    wxFileName dbPath(wxStandardPaths::Get().GetUserLocalDataDir(), "");
+    wxFileName dbPath(dataDir, "");
     dbPath.AppendDir("crashes");
     if (!wxDirExists(dbPath.GetPath()))
         wxFileName::Mkdir(dbPath.GetPath(), wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL);
     base::FilePath database(dbPath.GetPath().ToStdWstring());
 
-    wxFileName metricsPath(wxStandardPaths::Get().GetUserLocalDataDir(), "");
+    wxFileName metricsPath(dataDir, "");
     metricsPath.AppendDir("crashes_metrics");
     if (!wxDirExists(metricsPath.GetPath()))
         wxFileName::Mkdir(metricsPath.GetPath(), wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL);
@@ -189,8 +191,12 @@ void Application::OnFatalException()
 
 bool Application::OnInit()
 {
+    // first, as a portable installation also keeps its crash reports in the
+    // data folder
+    checkPortableMode();
 #ifdef FR_USE_CRASHPAD
-    startCrashpad();
+    startCrashpad(portableDataDirM.empty()
+        ? wxStandardPaths::Get().GetUserLocalDataDir() : portableDataDirM);
 #endif
 
 #if wxUSE_ON_FATAL_EXCEPTION
@@ -221,6 +227,8 @@ bool Application::OnInit()
     checkEnvironment();
     LocaleManager::get().initFromConfig();
     parseCommandLine();
+    if (!mcpModeM)
+        offerToCopySettings();
 
     fr::DatabaseFactory::setDefaultBackend(fr::DatabaseBackend::FbCpp);
 
@@ -306,6 +314,49 @@ int Application::OnExit()
     return 0;
 }
 
+void Application::checkPortableMode()
+{
+    // not on macOS, where the executable is inside of the signed app bundle
+#if defined(__WXMSW__) || defined(__LINUX__)
+    portableDataDirM = PortableSettings::findDataDir(wxFileName(
+        wxStandardPaths::Get().GetExecutablePath()).GetPath());
+    if (!portableDataDirM.empty())
+        config().setUserHomePath(portableDataDirM);
+#endif
+}
+
+void Application::offerToCopySettings()
+{
+    // do nothing if the environment or the command line set another path
+    if (portableDataDirM.empty() || config().getUserHomePath()
+        != portableDataDirM + wxFileName::GetPathSeparator())
+    {
+        return;
+    }
+    const wxString source(config().getUserLocalDataDir());
+    if (!PortableSettings::canCopySettings(source, portableDataDirM))
+        return;
+
+    if (wxYES != wxMessageBox(wxString::Format(
+        _("This is a portable version of FlameRobin, which keeps its settings in the folder\n\n%s\n\nDo you want to copy your existing settings and registered databases from the following folder?\n\n%s"),
+        portableDataDirM, source), _("Portable FlameRobin"),
+        wxYES_NO | wxICON_QUESTION))
+    {
+        PortableSettings::markInitialized(portableDataDirM);
+        return;
+    }
+
+    // forget the settings that were already loaded, so that they can't
+    // overwrite the copied files
+    config().setUserHomePath(portableDataDirM);
+    if (!PortableSettings::copySettings(source, portableDataDirM))
+    {
+        wxMessageBox(_("The existing settings could not be copied. FlameRobin will start with the default settings."),
+            _("Portable FlameRobin"), wxOK | wxICON_WARNING);
+    }
+    LocaleManager::get().reinitFromConfig();
+}
+
 void Application::checkEnvironment()
 {
     wxString envVar;
@@ -330,11 +381,21 @@ void Application::parseCommandLine()
     if (parser.Parse() == 0)
     {
         wxString paramValue;
+        bool pathsOverridden = false;
         if (parser.Found("home", &paramValue))
+        {
             config().setHomePath(translatePathMacros(paramValue));
+            pathsOverridden = true;
+        }
 
         if (parser.Found("user-home", &paramValue))
+        {
             config().setUserHomePath(translatePathMacros(paramValue));
+            pathsOverridden = true;
+        }
+
+        if (pathsOverridden)
+            LocaleManager::get().reinitFromConfig();
 
         mcpModeM = parser.Found("mcp");
 
