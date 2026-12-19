@@ -44,6 +44,8 @@ private:
     void checkPortableMode();
     // Offers to copy the existing settings to the empty portable data folder.
     void offerToCopySettings();
+    // Applies the web view settings, before the first web view is created.
+    void applyWebViewSettings();
     // Reads the command line params that influence FR's behaviour.
     void parseCommandLine();
     // Translates the supported macros (like $app and $user) in path

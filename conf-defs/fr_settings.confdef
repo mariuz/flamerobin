@@ -92,6 +92,12 @@
                 <caption>Dockable panes, like an IDE</caption>
             </option>
         </setting>
+        <setting type="checkbox" platform="unix">
+            <caption>Disable hardware acceleration for property pages</caption>
+            <description>Check this if property pages and other HTML pages stay empty, which happens with some graphics drivers. Takes effect after a restart.</description>
+            <key>DisableWebViewAcceleration</key>
+            <default>0</default>
+        </setting>
         <!--
         <setting type="checkbox">
             <caption>Confirm quit</caption>
