@@ -227,6 +227,7 @@ bool Application::OnInit()
     checkEnvironment();
     LocaleManager::get().initFromConfig();
     parseCommandLine();
+    applyWebViewSettings();
     if (!mcpModeM)
         offerToCopySettings();
 
@@ -364,6 +365,20 @@ void Application::checkEnvironment()
         config().setHomePath(translatePathMacros(envVar));
     if (wxGetEnv("FR_USER_HOME", &envVar))
         config().setUserHomePath(translatePathMacros(envVar));
+}
+
+void Application::applyWebViewSettings()
+{
+#if defined(__WXGTK__) && wxUSE_WEBVIEW
+    // With some graphics drivers WebKitGTK shows blank pages when it uses
+    // accelerated compositing (#868). WebKit reads this variable when the
+    // first web view is created; a value set by the user takes precedence.
+    if (config().get("DisableWebViewAcceleration", false)
+        && !wxGetEnv("WEBKIT_DISABLE_COMPOSITING_MODE", nullptr))
+    {
+        wxSetEnv("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
+    }
+#endif
 }
 
 void Application::parseCommandLine()
