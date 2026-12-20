@@ -64,7 +64,9 @@ jobs:
           sudo apt-get install -y xvfb xdotool
           utils/test-snap.sh "${{ steps.build.outputs.snap }}"
 
+      # Also when the check fails, to look into it
       - name: Upload Snap artifact
+        if: always() && steps.build.outputs.snap != ''
         uses: actions/upload-artifact@v7
         with:
           name: flamerobin-snap
