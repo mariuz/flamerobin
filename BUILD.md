@@ -237,10 +237,18 @@ sudo cmake --install build-opensuse/flamerobin   # install to the prefix
   `~/.flamerobin/xml-styles/stylers.xml` has an orange "Global override", which
   is now applied. Move `~/.flamerobin/xml-styles` aside to use the styles
   shipped with FlameRobin.
-* **Trying a build without touching your settings:** `-h` sets where the
-  templates are read from and `-uh` the user directory, but styles are still
-  read from `~/.flamerobin`. To keep it fully apart, run with a different
-  `HOME`.
+* **Trying a build without touching your settings:** use `-uh` to give it its
+  own user directory. Settings, registered databases, your own templates,
+  statement history and styles are then read from there instead of
+  `~/.flamerobin`:
+
+  ```bash
+  mkdir -p /tmp/flamerobin-test
+  build-opensuse/flamerobin/flamerobin -h "$PWD" -uh /tmp/flamerobin-test
+  ```
+
+  Without an `xml-styles` folder in that directory, the styles shipped with
+  FlameRobin are used.
 
 ---
 
