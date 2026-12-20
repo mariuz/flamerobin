@@ -28,17 +28,22 @@
 
 #include "gui/DatabaseMaintenanceDialog.h"
 #include "gui/StyleGuide.h"
+#include "gui/UsernamePasswordDialog.h"
+#include "engine/db/DatabaseFactory.h"
 #include "engine/db/IDatabase.h"
+#include "engine/db/IService.h"
 #include "engine/db/ITransaction.h"
 #include "engine/db/IStatement.h"
 #include "core/StringUtils.h"
+#include "metadata/server.h"
 
 enum {
     ID_button_recalc_all_indices = 4001,
     ID_button_rebuild_all_indices,
     ID_button_recalc_selected_index,
     ID_button_run_sweep,
-    ID_list_indices
+    ID_list_indices,
+    ID_timer_sweep
 };
 
 BEGIN_EVENT_TABLE(DatabaseMaintenanceDialog, BaseDialog)
@@ -46,10 +51,13 @@ BEGIN_EVENT_TABLE(DatabaseMaintenanceDialog, BaseDialog)
     EVT_BUTTON(ID_button_rebuild_all_indices, DatabaseMaintenanceDialog::OnRebuildAllIndices)
     EVT_BUTTON(ID_button_recalc_selected_index, DatabaseMaintenanceDialog::OnRecalcSelectedIndex)
     EVT_BUTTON(ID_button_run_sweep, DatabaseMaintenanceDialog::OnRunSweep)
+    EVT_TIMER(ID_timer_sweep, DatabaseMaintenanceDialog::OnSweepTimer)
+    EVT_CLOSE(DatabaseMaintenanceDialog::OnClose)
 END_EVENT_TABLE()
 
 DatabaseMaintenanceDialog::DatabaseMaintenanceDialog(wxWindow* parent, Database* db)
-    : BaseDialog(parent, -1, wxEmptyString), databaseM(db)
+    : BaseDialog(parent, -1, wxEmptyString), databaseM(db),
+    sweepRunningM(false), sweepTimerM(this, ID_timer_sweep)
 {
     if (databaseM)
         SetTitle(wxString::Format(_("Database Maintenance & Health Dashboard - %s"), databaseM->getName_().c_str()));
@@ -121,7 +129,7 @@ DatabaseMaintenanceDialog::DatabaseMaintenanceDialog(wxWindow* parent, Database*
     progress_gauge = new wxGauge(getControlsPanel(), -1, 100, wxDefaultPosition, wxSize(-1, 14));
     sizerMain->Add(progress_gauge, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 6);
 
-    wxButton* button_close = new wxButton(getControlsPanel(), wxID_CANCEL, _("&Close"));
+    button_close = new wxButton(getControlsPanel(), wxID_CANCEL, _("&Close"));
     wxSizer* sizerButtons = styleguide().createButtonSizer(nullptr, button_close);
 
     layoutSizers(sizerMain, sizerButtons, true);
@@ -133,6 +141,8 @@ DatabaseMaintenanceDialog::DatabaseMaintenanceDialog(wxWindow* parent, Database*
 
 DatabaseMaintenanceDialog::~DatabaseMaintenanceDialog()
 {
+    if (sweepThreadM.joinable())
+        sweepThreadM.join();
 }
 
 const wxString DatabaseMaintenanceDialog::getName() const
@@ -346,23 +356,98 @@ void DatabaseMaintenanceDialog::OnRecalcSelectedIndex(wxCommandEvent& WXUNUSED(e
 
 void DatabaseMaintenanceDialog::OnRunSweep(wxCommandEvent& WXUNUSED(event))
 {
-    logMessage(_("Initiating database sweep..."));
+    if (!databaseM || sweepRunningM)
+        return;
+    ServerPtr server = databaseM->getServer();
+    if (!server)
+        return;
 
-    try
+    wxString username, password;
+    if (!getConnectionCredentials(this, databaseM->shared_from_this(),
+        username, password))
     {
-        auto dalDb = databaseM->getDALDatabase();
-        auto tr = dalDb->createTransaction();
-        tr->start();
-        auto st = dalDb->createStatement(tr);
-        st->prepare("ALTER DATABASE SWEEP;");
-        st->execute();
-        tr->commit();
+        return;
+    }
 
+    // There is no SQL statement to sweep a database, it needs the Services API.
+    fr::IServicePtr svc = fr::DatabaseFactory::createService();
+    svc->setConnectionString(wx2std(server->getConnectionString()));
+    svc->setCredentials(wx2std(username), wx2std(password));
+    svc->setRole(wx2std(databaseM->getRole()));
+    svc->setCharset(wx2std(databaseM->getConnectionCharset()));
+    svc->setClientLibrary(wx2std(databaseM->getClientLibrary()));
+    const std::string dbPath = wx2std(databaseM->getPath());
+
+    logMessage(_("Initiating database sweep..."));
+    setSweepRunning(true);
+
+    // a sweep of a large database can take long
+    if (sweepThreadM.joinable())
+        sweepThreadM.join();
+    sweepThreadM = std::thread([this, svc, dbPath]()
+    {
+        bool success = false;
+        wxString error;
+        try
+        {
+            svc->sweep(dbPath);
+            success = true;
+        }
+        catch (const std::exception& e)
+        {
+            error = wxString::FromUTF8(e.what());
+        }
+        catch (...)
+        {
+            error = "Unknown error";
+        }
+        CallAfter([this, success, error]() { onSweepFinished(success, error); });
+    });
+}
+
+void DatabaseMaintenanceDialog::setSweepRunning(bool running)
+{
+    sweepRunningM = running;
+    button_recalc_all_indices->Enable(!running);
+    button_rebuild_all_indices->Enable(!running);
+    button_recalc_selected_index->Enable(!running);
+    button_run_sweep->Enable(!running);
+    button_close->Enable(!running);
+
+    if (running)
+        sweepTimerM.Start(100);
+    else
+    {
+        sweepTimerM.Stop();
+        progress_gauge->SetValue(0);
+    }
+}
+
+void DatabaseMaintenanceDialog::onSweepFinished(bool success,
+    const wxString& error)
+{
+    if (sweepThreadM.joinable())
+        sweepThreadM.join();
+    setSweepRunning(false);
+
+    if (success)
+    {
         logMessage(_("Database sweep completed successfully."));
         loadHealthInfo();
     }
-    catch (const std::exception& e)
-    {
-        logMessage(wxString::Format(_("Database sweep failed: %s"), wxString::FromUTF8(e.what()).c_str()));
-    }
+    else
+        logMessage(_("Database sweep failed: ") + error);
+}
+
+void DatabaseMaintenanceDialog::OnSweepTimer(wxTimerEvent& WXUNUSED(event))
+{
+    progress_gauge->Pulse();
+}
+
+void DatabaseMaintenanceDialog::OnClose(wxCloseEvent& event)
+{
+    if (sweepRunningM && event.CanVeto())
+        event.Veto();
+    else
+        event.Skip();
 }
