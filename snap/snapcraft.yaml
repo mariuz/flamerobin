@@ -13,6 +13,12 @@ description: |
 grade: stable
 confinement: strict
 
+# FlameRobin looks for its templates, icons and documentation below the
+# install prefix /usr.
+layout:
+  /usr/share/flamerobin:
+    bind: $SNAP/usr/share/flamerobin
+
 apps:
   flamerobin:
     command: usr/bin/flamerobin
@@ -58,7 +64,19 @@ parts:
         sleep 10
       done
       craftctl default
-      
+
+      # Add the vcpkg libraries that the GNOME runtime doesn't have. GTK and
+      # what it needs must come from the runtime: the desktop-launch script
+      # runs the GTK tools of the runtime, which fail with another GTK.
+      LIB_DIR="$SNAPCRAFT_PART_INSTALL/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR"
+      mkdir -p "$LIB_DIR"
+      ldd "$SNAPCRAFT_PART_BUILD/flamerobin" | awk '{print $3}' \
+        | grep -E 'vcpkg_installed/.*/lib(wx_|SDL2|fbclient)' \
+        | xargs -I {} install -v -m 644 {} "$LIB_DIR/"
+      # wxWidgets gets libtiff from the gdk-pixbuf of vcpkg, which contains it.
+      # The one of the runtime doesn't.
+      patchelf --add-needed libtiff.so.6 "$LIB_DIR"/libwx_gtk3u_core-*.so.*
+
       # Extract version for adopt-info
       MAJOR=$(grep FR_VERSION_MAJOR $SNAPCRAFT_PART_SRC/src/frversion.h | awk '{print $3}')
       MINOR=$(grep FR_VERSION_MINOR $SNAPCRAFT_PART_SRC/src/frversion.h | awk '{print $3}')
@@ -90,6 +108,7 @@ parts:
       - bison
       - flex
       - python3-venv
+      - patchelf
     stage-packages:
       - libtommath1
       - libsecret-1-0
