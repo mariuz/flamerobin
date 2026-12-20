@@ -1,6 +1,10 @@
 app-id: org.flamerobin.FlameRobin
 runtime: org.gnome.Platform
-runtime-version: '46'
+# Use a GNOME runtime that is still supported, or Flatpak warns that it is
+# end-of-life when FlameRobin is installed (#880). The GL extension follows the
+# runtime. Change the branch also in flatpak/build-flatpak.sh and in the
+# workflows that build the Flatpak.
+runtime-version: '51'
 sdk: org.gnome.Sdk
 command: flamerobin
 
