@@ -48,6 +48,9 @@ public:
     virtual void backup(const BackupConfig& config) = 0;
     virtual void restore(const RestoreConfig& config) = 0;
     virtual void maintain(const MaintenanceConfig& config) = 0;
+    // Sweeps the database. Returns when the sweep is finished, throws if it
+    // fails (maintain() reports errors only as output lines).
+    virtual void sweep(const std::string& dbPath) = 0;
     virtual void setReplicaMode(const std::string& dbPath, int mode) = 0;
     virtual void setSweepInterval(const std::string& dbPath, int sweep) = 0;
     virtual void setPageBuffers(const std::string& dbPath, int buffers) = 0;

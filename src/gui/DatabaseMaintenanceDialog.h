@@ -28,6 +28,8 @@
 #include <wx/listctrl.h>
 #include <wx/notebook.h>
 #include <wx/gauge.h>
+#include <wx/timer.h>
+#include <thread>
 #include <vector>
 
 #include "gui/BaseDialog.h"
@@ -57,20 +59,29 @@ private:
     wxStaticText* text_oldest_tx;
     wxStaticText* text_next_tx;
     wxButton* button_run_sweep;
+    wxButton* button_close;
 
     wxTextCtrl* text_log;
     wxGauge* progress_gauge;
 
     std::vector<IndexHealthInfo> indicesM;
 
+    std::thread sweepThreadM;
+    bool sweepRunningM;
+    wxTimer sweepTimerM;
+
     void loadIndicesInfo();
     void loadHealthInfo();
     void logMessage(const wxString& msg);
+    void setSweepRunning(bool running);
+    void onSweepFinished(bool success, const wxString& error);
 
     void OnRecalcAllIndices(wxCommandEvent& event);
     void OnRebuildAllIndices(wxCommandEvent& event);
     void OnRecalcSelectedIndex(wxCommandEvent& event);
     void OnRunSweep(wxCommandEvent& event);
+    void OnSweepTimer(wxTimerEvent& event);
+    void OnClose(wxCloseEvent& event);
 
     DECLARE_EVENT_TABLE()
 protected:

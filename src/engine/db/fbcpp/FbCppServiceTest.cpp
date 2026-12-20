@@ -24,7 +24,10 @@
 #include "engine/db/DatabaseFactory.h"
 #include "engine/db/IService.h"
 #include "engine/db/IDatabase.h"
+#include "engine/db/IStatement.h"
+#include "engine/db/ITransaction.h"
 #include "engine/db/TestUtils.h"
+#include "engine/db/fbcpp/FbCppDatabase.h"
 #include "engine/db/fbcpp/FbCppService.h"
 
 namespace
@@ -62,6 +65,21 @@ std::vector<unsigned char> makeUsersChunk(
     if (trailingTag != isc_info_end)
         reply.push_back(isc_info_end);
     return reply;
+}
+
+// Without auto undo, a rollback leaves its changes to garbage collection, and
+// the oldest transaction can't advance past it until the database is swept.
+void leaveRolledBackTransaction(const std::string& connectionString)
+{
+    fbcpp::Attachment attachment(fr::FbCppDatabase::getClient(""),
+        connectionString, fbcpp::AttachmentOptions()
+            .setUserName("SYSDBA").setPassword("masterkey"));
+    fbcpp::Transaction transaction(attachment,
+        fbcpp::TransactionOptions().setNoAutoUndo(true));
+    fbcpp::Statement statement(attachment, transaction,
+        "INSERT INTO SWEEP_TEST (ID) VALUES (1)");
+    statement.execute(transaction);
+    transaction.rollback();
 }
 
 bool testParseUsersQueryReply()
@@ -462,6 +480,39 @@ int main()
         int dialect = db->getDialect();
         std::cout << "    Dialect: " << dialect << "\n";
         ok = fr_test::check(dialect == 3, "getDialect returns 3") && ok;
+
+        // #876: the sweep has to run while the database is in use
+        std::cout << "  Testing sweep...\n";
+        {
+            // leave a rolled back transaction that the oldest transaction
+            // is stuck at until the database is swept
+            auto tr = db->createTransaction();
+            tr->start();
+            auto st = db->createStatement(tr);
+            st->prepare("CREATE TABLE SWEEP_TEST (ID INTEGER)");
+            st->execute();
+            tr->commit();
+            leaveRolledBackTransaction(serverName + ":" + dbName);
+
+            fr::DatabaseInfoData before, after;
+            db->getInfo(&before);
+            svc->sweep(dbName);
+            db->getInfo(&after);
+            std::cout << "    Oldest transaction: " << before.oldestTransaction
+                << " -> " << after.oldestTransaction << "\n";
+            ok = fr_test::check(after.oldestTransaction > before.oldestTransaction,
+                "sweep advances the oldest transaction") && ok;
+        }
+        bool sweepThrew = false;
+        try
+        {
+            svc->sweep(dbName + ".missing");
+        }
+        catch (const std::exception&)
+        {
+            sweepThrew = true;
+        }
+        ok = fr_test::check(sweepThrew, "sweep of a missing database throws") && ok;
 
         std::cout << "  Testing database property modifications via Service...\n";
         svc->setSweepInterval(dbName, 20000);
