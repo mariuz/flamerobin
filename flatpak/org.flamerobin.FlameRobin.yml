@@ -66,12 +66,12 @@ modules:
       - -DwxUSE_WEBVIEW=ON
       - -DwxUSE_SECRETSTORE=ON
       - -DwxUSE_OPENGL=OFF
-      # CMake 4 of the SDK refuses projects that ask for CMake older than 3.5.
-      - -DCMAKE_POLICY_VERSION_MINIMUM=3.5
     sources:
+      # Keep the version the same as the wxwidgets port of vcpkg, which the
+      # other packages use.
       - type: archive
-        url: https://github.com/wxWidgets/wxWidgets/releases/download/v3.2.6/wxWidgets-3.2.6.tar.bz2
-        sha256: 939e5b77ddc5b6092d1d7d29491fe67010a2433cf9b9c0d841ee4d04acb9dce7
+        url: https://github.com/wxWidgets/wxWidgets/releases/download/v3.3.3/wxWidgets-3.3.3.tar.bz2
+        sha256: 81b09d6dd9f1ed9301f8c55a968a488d0491f264dc2bab19a7e407ac67009482
 
   - name: fb-cpp
     buildsystem: cmake-ninja
