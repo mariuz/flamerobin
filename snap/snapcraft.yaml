@@ -40,7 +40,7 @@ parts:
       - -DENABLE_VCPKG=ON
       - -DFB_CPP_BUILD_TESTS=OFF
       - -DBUILD_TESTING=OFF
-      # wxWidgets gets libtiff from the gdk-pixbuf of vcpkg, which contains
+      # wxWidgets may get libtiff from the gdk-pixbuf of vcpkg, which contains
       # it. The one of the GNOME runtime doesn't, so link libtiff of the
       # system, which the runtime has too.
       - -DCMAKE_EXE_LINKER_FLAGS=-Wl,--push-state,--no-as-needed,-l:libtiff.so.6,--pop-state
@@ -77,6 +77,12 @@ parts:
       ldd "$SNAPCRAFT_PART_BUILD/flamerobin" | awk '{print $3}' \
         | grep -E 'vcpkg_installed/.*/lib(wx_|SDL2|fbclient)' \
         | xargs -I {} install -v -m 644 {} "$LIB_DIR/"
+      # A libpng in wxWidgets that others can use crashes the GTK of the
+      # runtime (#878).
+      if nm -D --defined-only "$LIB_DIR"/libwx_gtk3u_core-*.so.* | grep -q ' png_'; then
+        echo "libwx_gtk3u_core exports libpng; see triplets/x64-linux.cmake"
+        exit 1
+      fi
 
       # Extract version for adopt-info
       MAJOR=$(grep FR_VERSION_MAJOR $SNAPCRAFT_PART_SRC/src/frversion.h | awk '{print $3}')
