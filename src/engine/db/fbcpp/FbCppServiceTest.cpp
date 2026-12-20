@@ -28,6 +28,7 @@
 #include "engine/db/ITransaction.h"
 #include "engine/db/TestUtils.h"
 #include "engine/db/fbcpp/FbCppDatabase.h"
+#include "engine/db/fbcpp/FbCppExtensions.h"
 #include "engine/db/fbcpp/FbCppService.h"
 
 namespace
@@ -76,7 +77,8 @@ void leaveRolledBackTransaction(const std::string& connectionString)
             .setUserName("SYSDBA").setPassword("masterkey"));
     fbcpp::Transaction transaction(attachment,
         fbcpp::TransactionOptions().setNoAutoUndo(true));
-    fbcpp::Statement statement(attachment, transaction,
+    // fbcpp::Statement fails to prepare on Firebird 3
+    fbcpp::StatementExt statement(attachment, transaction,
         "INSERT INTO SWEEP_TEST (ID) VALUES (1)");
     statement.execute(transaction);
     transaction.rollback();
