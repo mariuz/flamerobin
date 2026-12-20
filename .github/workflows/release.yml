@@ -642,6 +642,12 @@ jobs:
           path: vcpkg_archives
           key: ${{ steps.cache-vcpkg.outputs.cache-primary-key }}
 
+      - name: Check that the Snap starts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xdotool
+          utils/test-snap.sh "${{ steps.build.outputs.snap }}"
+
       - name: Upload Snap Artifact to Release
         uses: softprops/action-gh-release@v3
         with:
