@@ -38,6 +38,8 @@
 
 #include <algorithm>
 #include <map>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "config/Config.h"
@@ -1110,7 +1112,8 @@ protected:
 public:
     DBHTreeItemData(DBHTreeControl* tree);
 
-    wxTreeItemId findSubNode(MetadataItem* item);
+    typedef std::unordered_map<MetadataItem*, wxTreeItemId> SubNodeMap;
+    SubNodeMap getSubNodes();
     MetadataItem* getObservedMetadata();
     void setObservedMetadata(MetadataItem* item, bool callUpdate = true);
 };
@@ -1131,18 +1134,19 @@ void DBHTreeItemData::subjectRemoved(Subject* subject)
         observedItemM = nullptr;
 }
 
-//! returns tree subnode that points to given metadata object
-wxTreeItemId DBHTreeItemData::findSubNode(MetadataItem* item)
+//! returns the direct subnodes, by the metadata object they point to
+DBHTreeItemData::SubNodeMap DBHTreeItemData::getSubNodes()
 {
+    SubNodeMap nodes;
     wxTreeItemIdValue cookie;
     wxTreeItemId id = GetId();
     for (wxTreeItemId ci = treeM->GetFirstChild(id, cookie); ci.IsOk();
         ci = treeM->GetNextChild(id, cookie))
     {
-        if (treeM->getMetadataItem(ci) == item)
-            return ci;
+        if (MetadataItem* item = treeM->getMetadataItem(ci))
+            nodes.emplace(item, ci);
     }
-    return wxTreeItemId();
+    return nodes;
 }
 
 MetadataItem* DBHTreeItemData::getObservedMetadata()
@@ -1301,9 +1305,12 @@ void DBHTreeItemData::update(Subject*)
                 std::sort(children.begin(), children.end(), sorter);
             }
 
+            // look up existing nodes in a map: searching the tree for each
+            // child takes quadratic time, minutes for some thousand nodes
+            // with the native control on Windows (#874)
+            SubNodeMap subNodes(getSubNodes());
+
             wxTreeItemId prevId;
-            wxTreeItemIdValue cookie;
-            wxTreeItemId ci = treeM->GetFirstChild(id, cookie);
             // create or update child nodes
             for (itChild = children.begin(); itChild != children.end(); ++itChild)
             {
@@ -1315,14 +1322,12 @@ void DBHTreeItemData::update(Subject*)
                 ++numVisibleChildren;
 
                 wxTreeItemId childId;
-                if (ci.IsOk() && treeM->getMetadataItem(ci) == *itChild)
+                SubNodeMap::iterator itNode = subNodes.find(*itChild);
+                if (itNode != subNodes.end())
                 {
-                    childId = ci;
-                    ci = treeM->GetNextChild(id, cookie);
-                }
-                else
-                {
-                    childId = findSubNode(*itChild);
+                    childId = itNode->second;
+                    // the node may be deleted below, don't find it again
+                    subNodes.erase(itNode);
                 }
 
                 // keep expansion state when the wxTreeItemId changes
@@ -1418,28 +1423,24 @@ void DBHTreeItemData::update(Subject*)
     bool itemsDeleted = false;
     wxTreeItemIdValue cookie;
     wxTreeItemId item = treeM->GetFirstChild(id, cookie);
-    MetadataItemSorter sorter;
+    const std::unordered_set<MetadataItem*> childSet(children.begin(),
+        children.end());
     while (item.IsOk())
     {
         MetadataItem* mitem = treeM->getMetadataItem(item);
-        if (tivObject.getSortChildren())
-            itChild = std::lower_bound(children.begin(), children.end(), mitem, sorter);
-        else
-            itChild = find(children.begin(), children.end(), mitem);
-
-        bool found = (itChild != children.end() && *itChild == mitem);
+        bool found = childSet.count(mitem) > 0;
 
         // we may need to hide servers without connected databases
         if (found && DBHTreeConfigCache::get().getHideServersNoConnectedDatabases())
         {
-            Server* s = dynamic_cast<Server*>(*itChild);
+            Server* s = dynamic_cast<Server*>(mitem);
             if (s && !s->hasConnectedDatabase())
                 found = false;
         }
         // we may need to hide disconnected databases
         if (found && DBHTreeConfigCache::get().getHideDisconnectedDatabases())
         {
-            Database* db = dynamic_cast<Database*>(*itChild);
+            Database* db = dynamic_cast<Database*>(mitem);
             if (db && !db->isConnected())
                 found = false;
         }
