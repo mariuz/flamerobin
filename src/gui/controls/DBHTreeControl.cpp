@@ -1419,8 +1419,9 @@ void DBHTreeItemData::update(Subject*)
     }
     treeM->SetItemHasChildren(id, true);
 
-    // remove deleted items - one by one
-    bool itemsDeleted = false;
+    // find deleted items first and remove them afterwards: deleting nodes
+    // while iterating makes the generic tree control skip some of them
+    std::vector<wxTreeItemId> deletedNodes;
     wxTreeItemIdValue cookie;
     wxTreeItemId item = treeM->GetFirstChild(id, cookie);
     const std::unordered_set<MetadataItem*> childSet(children.begin(),
@@ -1446,18 +1447,16 @@ void DBHTreeItemData::update(Subject*)
         }
         // delete tree node and all children if metadata item not found
         if (!found)
-        {
-            itemsDeleted = true;
-            treeM->DeleteChildren(item);
-            wxTreeItemId next = treeM->GetNextChild(id, cookie);
-            treeM->Delete(item);
-            item = next;
-        }
-        else
-            item = treeM->GetNextChild(id, cookie);
+            deletedNodes.push_back(item);
+        item = treeM->GetNextChild(id, cookie);
+    }
+    for (const wxTreeItemId& node : deletedNodes)
+    {
+        treeM->DeleteChildren(node);
+        treeM->Delete(node);
     }
     // force-collapse node if all children deleted, unless it's the root node
-    if (itemsDeleted && 0 == treeM->GetChildrenCount(id, false)
+    if (!deletedNodes.empty() && 0 == treeM->GetChildrenCount(id, false)
         && canCollapseNode)
     {
         treeM->Collapse(id);
