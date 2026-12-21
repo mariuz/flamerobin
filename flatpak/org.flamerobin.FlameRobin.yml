@@ -1,6 +1,10 @@
 app-id: org.flamerobin.FlameRobin
 runtime: org.gnome.Platform
-runtime-version: '46'
+# Use a GNOME runtime that is still supported, or Flatpak warns that it is
+# end-of-life when FlameRobin is installed (#880). The GL extension follows the
+# runtime. Change the branch also in flatpak/build-flatpak.sh and in the
+# workflows that build the Flatpak.
+runtime-version: '51'
 sdk: org.gnome.Sdk
 command: flamerobin
 
@@ -62,6 +66,8 @@ modules:
       - -DwxUSE_WEBVIEW=ON
       - -DwxUSE_SECRETSTORE=ON
       - -DwxUSE_OPENGL=OFF
+      # CMake 4 of the SDK refuses projects that ask for CMake older than 3.5.
+      - -DCMAKE_POLICY_VERSION_MINIMUM=3.5
     sources:
       - type: archive
         url: https://github.com/wxWidgets/wxWidgets/releases/download/v3.2.6/wxWidgets-3.2.6.tar.bz2
@@ -100,6 +106,8 @@ modules:
     buildsystem: cmake-ninja
     config-opts:
       - -DJSON_BuildTests=OFF
+      # CMake 4 of the SDK refuses projects that ask for CMake older than 3.5.
+      - -DCMAKE_POLICY_VERSION_MINIMUM=3.5
     sources:
       - type: archive
         url: https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
