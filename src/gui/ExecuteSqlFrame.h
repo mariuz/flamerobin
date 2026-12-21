@@ -121,6 +121,9 @@ public:
     // The editor whose tab contains the window, or nullptr
     static ExecuteSqlFrame* fromWindow(wxWindow* window);
 private:
+    // Give the keyboard to the SQL editor once the window or tab is shown
+    void focusSqlEditorLater();
+
     bool embeddedM = false;
     bool embeddedShownM = false;
     bool canMoveToTabM = false;
