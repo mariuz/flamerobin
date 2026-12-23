@@ -92,6 +92,12 @@
                 <caption>Dockable panes, like an IDE</caption>
             </option>
         </setting>
+        <setting type="checkbox">
+            <caption>Show the environment of the database in tabs</caption>
+            <description>Marks the tabs of SQL editors and property pages with an icon for the environment set in the database registration: red P for production, orange S for staging, green D for development. Applies to tabs opened afterwards.</description>
+            <key>ShowEnvironmentInTabs</key>
+            <default>1</default>
+        </setting>
         <!--
         <setting type="checkbox">
             <caption>Confirm quit</caption>

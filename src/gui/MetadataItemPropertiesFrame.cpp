@@ -755,8 +755,11 @@ void MetadataItemPropertiesFrame::setTabEnvironment(
     int pg = notebookM->GetPageIndex(panel);
     if (pg == wxNOT_FOUND)
         return;
-    notebookM->SetPageBitmap(pg, getEnvironmentTabIcon(profile));
-    notebookM->SetPageToolTip(pg, getEnvironmentName(profile));
+    // the marker can be turned off in the preferences (#864)
+    const wxString shown(config().get("ShowEnvironmentInTabs", true)
+        ? profile : wxString());
+    notebookM->SetPageBitmap(pg, getEnvironmentTabIcon(shown));
+    notebookM->SetPageToolTip(pg, getEnvironmentName(shown));
 }
 
 void MetadataItemPropertiesFrame::showPanel(MetadataItemPropertiesPanel* panel,

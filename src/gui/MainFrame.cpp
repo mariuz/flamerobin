@@ -521,7 +521,8 @@ void MainFrame::setSqlEditorEnvironment(wxWindow* contents,
         return;
     int page = sqlTabsNotebookM->GetPageIndex(contents);
     if (page != wxNOT_FOUND)
-        sqlTabsNotebookM->SetPageBitmap(page, getEnvironmentTabIcon(profile));
+        sqlTabsNotebookM->SetPageBitmap(page, getEnvironmentTabIcon(
+            config().get("ShowEnvironmentInTabs", true) ? profile : wxString()));
 }
 
 bool MainFrame::hasDockablePanes() const

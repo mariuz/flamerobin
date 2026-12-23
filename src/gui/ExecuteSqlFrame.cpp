@@ -5809,8 +5809,12 @@ void ExecuteSqlFrame::SetTitle(const wxString& title)
     if (databaseM)
     {
         label = databaseM->getName_() + ": " + label;
-        tooltip = addEnvironmentToToolTip(databaseM->getEnvironmentProfile(),
-            databaseM->getName_() + ": " + tooltip);
+        tooltip = databaseM->getName_() + ": " + tooltip;
+        if (config().get("ShowEnvironmentInTabs", true))
+        {
+            tooltip = addEnvironmentToToolTip(
+                databaseM->getEnvironmentProfile(), tooltip);
+        }
     }
     host->setSqlEditorTitle(panel_contents, label, tooltip);
 }
