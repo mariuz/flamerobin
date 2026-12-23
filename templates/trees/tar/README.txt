@@ -49,5 +49,11 @@ i.e. Firebird 4 and 5 databases). firebird.conf in this directory documents
 how to add Engine12 for Firebird 3 databases. See
 https://github.com/mariuz/flamerobin/blob/master/docs/firebird_embedded.md
 
+Settings
+--------
 Your settings are kept in ~/.flamerobin, shared with any other FlameRobin
 installation.
+
+To keep them with the program instead, for example on a USB drive, create the
+directory bin/data and run FlameRobin in place. Don't do this in a tree that
+was installed with install.sh: installing again or uninstalling deletes it.

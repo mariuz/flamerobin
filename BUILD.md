@@ -187,6 +187,71 @@ sudo make install
 
 ---
 
+## openSUSE (Tumbleweed, Wayland)
+
+Builds with the distribution's libraries, without vcpkg, against the **GTK3**
+flavour of wxWidgets. The GTK2 flavour (`wxWidgets-3_2-devel`) runs through
+XWayland and does not follow the screen scale, which leaves tiny icons on
+HiDPI screens.
+
+### 1. Packages
+
+```bash
+sudo zypper install git cmake ninja gcc-c++ patch gtk3-devel boost-devel \
+    libboost_filesystem-devel nlohmann_json-devel wxGTK3-3_2-devel
+```
+
+`wxGTK3-3_2-devel` conflicts with `wxWidgets-3_2-devel`; if the latter is
+installed, swap them in one go:
+
+```bash
+sudo zypper install wxGTK3-3_2-devel -wxWidgets-3_2-devel
+```
+
+Firebird: the client library `/usr/lib64/libfbclient.so*` and the headers in
+`/usr/include` (`ibase.h`, `firebird/Interface.h`) are needed, from a Firebird
+server installation or a client development package.
+
+### 2. Build
+
+```bash
+git clone https://github.com/mariuz/flamerobin.git
+cd flamerobin
+utils/build-opensuse.sh              # or: utils/build-opensuse.sh /opt/flamerobin
+```
+
+The script builds the `fb-cpp` wrapper from the `src/fb-cpp` submodule, with
+FlameRobin's patch, then FlameRobin itself. Everything stays in
+`build-opensuse/`.
+
+### 3. Run or install
+
+```bash
+build-opensuse/flamerobin/flamerobin -h "$PWD"   # from the source tree
+sudo cmake --install build-opensuse/flamerobin   # install to the prefix
+```
+
+### Coming from an older FlameRobin
+
+* **Orange background in the SQL editor:** an old
+  `~/.flamerobin/xml-styles/stylers.xml` has an orange "Global override", which
+  is now applied. Move `~/.flamerobin/xml-styles` aside to use the styles
+  shipped with FlameRobin.
+* **Trying a build without touching your settings:** use `-uh` to give it its
+  own user directory. Settings, registered databases, your own templates,
+  statement history and styles are then read from there instead of
+  `~/.flamerobin`:
+
+  ```bash
+  mkdir -p /tmp/flamerobin-test
+  build-opensuse/flamerobin/flamerobin -h "$PWD" -uh /tmp/flamerobin-test
+  ```
+
+  Without an `xml-styles` folder in that directory, the styles shipped with
+  FlameRobin are used.
+
+---
+
 ## macOS
 
 ### Prerequisites

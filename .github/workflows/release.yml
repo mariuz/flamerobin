@@ -200,7 +200,7 @@ jobs:
   build-flatpak:
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-24.08
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51
       options: --privileged
     steps:
       - name: Checkout repository
@@ -223,7 +223,7 @@ jobs:
         run: |
           flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo || true
           for i in {1..5}; do
-            flatpak install -y --noninteractive flathub org.gnome.Platform/x86_64/46 org.gnome.Sdk/x86_64/46 && break || sleep 10
+            flatpak install -y --noninteractive flathub org.gnome.Platform/x86_64/51 org.gnome.Sdk/x86_64/51 && break || sleep 10
           done
 
       - name: Build Flatpak
@@ -507,6 +507,11 @@ jobs:
           Copy-Item -Path "$fbExtractDir\intl\fbintl.dll" -Destination "$intlDir\" -Force
           Copy-Item -Path "$fbExtractDir\intl\fbintl.conf" -Destination "$intlDir\" -Force
           
+          # Folder for the settings, this enables the portable mode (issue #833)
+          $dataDir = Join-Path $stagingDir "data"
+          New-Item -ItemType Directory -Path $dataDir -Force
+          Copy-Item -Path "install\win32\portable-data-readme.txt" -Destination "$dataDir\readme.txt" -Force
+          
           # Compress to Zip
           $zipPath = "flamerobin-portable-$version-$arch.zip"
           if (Test-Path $zipPath) { Remove-Item -Path $zipPath -Force }
@@ -636,6 +641,12 @@ jobs:
         with:
           path: vcpkg_archives
           key: ${{ steps.cache-vcpkg.outputs.cache-primary-key }}
+
+      - name: Check that the Snap starts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xdotool
+          utils/test-snap.sh "${{ steps.build.outputs.snap }}"
 
       - name: Upload Snap Artifact to Release
         uses: softprops/action-gh-release@v3

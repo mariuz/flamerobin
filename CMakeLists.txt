@@ -188,6 +188,7 @@ list(APPEND SOURCE_LIST
         ${SOURCEDIR}/config/DatabaseConfig.cpp
         ${SOURCEDIR}/config/LocaleManager.cpp
         ${SOURCEDIR}/config/LocalSettings.cpp
+        ${SOURCEDIR}/config/PortableSettings.cpp
         ${SOURCEDIR}/engine/db/DatabaseFactory.cpp
 
         ${SOURCEDIR}/engine/db/fbcpp/FbCppDatabase.cpp
@@ -372,6 +373,7 @@ list(APPEND HEADER_LIST
         ${SOURCEDIR}/config/DatabaseConfig.h
         ${SOURCEDIR}/config/LocaleManager.h
         ${SOURCEDIR}/config/LocalSettings.h
+        ${SOURCEDIR}/config/PortableSettings.h
         ${SOURCEDIR}/engine/db/DatabaseBackend.h
         ${SOURCEDIR}/engine/db/IDatabase.h
         ${SOURCEDIR}/engine/db/ITransaction.h
@@ -846,6 +848,13 @@ if (ENABLE_VCPKG)
     if (WIN32)
         find_package(crashpad CONFIG REQUIRED)
         list(APPEND FR_LIBS crashpad::crashpad)
+    endif ()
+else ()
+    find_package(Boost QUIET COMPONENTS filesystem)
+    if (TARGET Boost::filesystem)
+        list(APPEND FR_LIBS Boost::filesystem)
+    elseif (FR_BOOST_FILESYSTEM_LIBRARY)
+        list(APPEND FR_LIBS "${FR_BOOST_FILESYSTEM_LIBRARY}")
     endif ()
 endif ()
 
@@ -1415,6 +1424,18 @@ add_executable(uri_processor_test
 target_link_libraries(uri_processor_test ${wxWidgets_LIBRARIES} ${FR_LIBS})
 add_test(NAME uri_processor_test COMMAND uri_processor_test)
 
+add_executable(portable_settings_test
+    ${SOURCEDIR}/config/PortableSettingsTest.cpp
+    ${SOURCEDIR}/config/PortableSettings.cpp
+    ${SOURCEDIR}/config/Config.cpp
+    ${SOURCEDIR}/core/Observer.cpp
+    ${SOURCEDIR}/core/Subject.cpp
+    ${SOURCEDIR}/core/FRError.cpp
+    ${SOURCEDIR}/sql/TestStringUtils.cpp
+)
+target_link_libraries(portable_settings_test ${wxWidgets_LIBRARIES} ${FR_LIBS})
+add_test(NAME portable_settings_test COMMAND portable_settings_test)
+
 add_executable(master_password_test
     ${SOURCEDIR}/metadata/MasterPasswordTest.cpp
     ${SOURCEDIR}/MasterPassword.cpp
@@ -1439,6 +1460,17 @@ add_executable(code_template_alias_test
 )
 target_link_libraries(code_template_alias_test ${wxWidgets_LIBRARIES} ${FR_LIBS})
 add_test(NAME code_template_alias_test COMMAND code_template_alias_test)
+
+add_executable(load_entire_file_test
+    ${SOURCEDIR}/core/LoadEntireFileTest.cpp
+    ${SOURCEDIR}/config/Config.cpp
+    ${SOURCEDIR}/core/Observer.cpp
+    ${SOURCEDIR}/core/Subject.cpp
+    ${SOURCEDIR}/core/FRError.cpp
+    ${SOURCEDIR}/core/StringUtils.cpp
+)
+target_link_libraries(load_entire_file_test ${wxWidgets_LIBRARIES} ${FR_LIBS})
+add_test(NAME load_entire_file_test COMMAND load_entire_file_test)
 
 add_executable(printable_html_window_test
     ${SOURCEDIR}/gui/controls/PrintableHtmlWindowTest.cpp
@@ -1646,6 +1678,21 @@ add_executable(isql_launcher_test
 )
 target_link_libraries(isql_launcher_test ${wxWidgets_LIBRARIES} ${FR_LIBS})
 add_test(NAME isql_launcher_test COMMAND isql_launcher_test)
+
+# Regression test for PR #857 (ArtProvider SVG bundle default sizes for embedded and installed SVGs).
+add_executable(art_provider_bundle_size_test
+    ${SOURCEDIR}/core/ArtProviderBundleSizeTest.cpp
+    ${SOURCEDIR}/core/ArtProvider.cpp
+    ${SOURCEDIR}/gui/FRStyleManager.cpp
+    ${SOURCEDIR}/gui/FRStyle.cpp
+    ${SOURCEDIR}/config/Config.cpp
+    ${SOURCEDIR}/core/Observer.cpp
+    ${SOURCEDIR}/core/Subject.cpp
+    ${SOURCEDIR}/core/FRError.cpp
+    ${SOURCEDIR}/core/StringUtils.cpp
+)
+target_link_libraries(art_provider_bundle_size_test ${wxWidgets_LIBRARIES} ${FR_LIBS})
+add_test(NAME art_provider_bundle_size_test COMMAND art_provider_bundle_size_test)
 
 # Regression test for issue #862 (Database::reconnect preserves open frames/SQL editors and skips full metadata refresh).
 add_executable(database_reconnect_test

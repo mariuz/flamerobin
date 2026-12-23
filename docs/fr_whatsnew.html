@@ -9,6 +9,87 @@
 http://www.flamerobin.org/bugs.php or https://github.com/mariuz/flamerobin/issues</font><br>
 <br><br>
 <!-- *********************** section starts here ************************ -->
+<font size=+2>Changes in FlameRobin 26.12.17</font><br>
+<br><br>
+
+<font size=+1 color="#AA0000"><B>Flatpak Package (#882)</B></font><br>
+<br>
+- <b>wxWidgets 3.3.3 (#882)</b>: The Flatpak now uses wxWidgets 3.3.3, the same version as the other packages. It used wxWidgets 3.2.6 before.<br>
+<br><br>
+
+<!-- ***************************** section ends here ******************* -->
+
+<!-- *********************** section starts here ************************ -->
+<font size=+2>Changes in FlameRobin 26.12.16</font><br>
+<br><br>
+
+<font size=+1 color="#AA0000"><B>Flatpak Package (#880, #881)</B></font><br>
+<br>
+- <b>Supported GNOME Runtime (#880, #881)</b>: Installing the Flatpak warned that the GNOME 46 runtime and the GL extension 23.08 are end-of-life. The Flatpak now uses the GNOME 51 runtime, with the GL extension 26.08.<br>
+<br><br>
+
+<!-- ***************************** section ends here ******************* -->
+
+<!-- *********************** section starts here ************************ -->
+<font size=+2>Changes in FlameRobin 26.12.15</font><br>
+<br><br>
+
+<font size=+1 color="#AA0000"><B>Maintenance &amp; Health Dashboard (#876, #877)</B></font><br>
+<br>
+- <b>Database Sweep Works (#876, #877)</b>: "Trigger Database Sweep Now" always failed with an SQL error. The sweep now runs through the Firebird Services API, in the background, so the window doesn't freeze.<br>
+<br><br>
+
+<font size=+1 color="#AA0000"><B>Snap Package (#878, #879)</B></font><br>
+<br>
+- <b>Snap Starts (#878, #879)</b>: The Snap package ended with "error while loading shared libraries", because it didn't contain wxWidgets and the Firebird client. They are now included, and templates, icons and documentation are found.<br>
+<br><br>
+
+<!-- ***************************** section ends here ******************* -->
+
+<!-- *********************** section starts here ************************ -->
+<font size=+2>Changes in FlameRobin 26.12.14</font><br>
+<br><br>
+
+<font size=+1 color="#AA0000"><B>Database Tree (#874, #875)</B></font><br>
+<br>
+- <b>Faster Opening of Large Nodes (#874, #875)</b>: Expanding a node with thousands of objects, such as users, indexes or triggers, could take up to more than a minute on Windows, because all existing nodes were searched again for each new one. They are now looked up directly.<br>
+- <b>Dropped Objects Disappear After a Refresh (#875)</b>: On Linux, nodes of dropped objects could stay in the tree after a refresh.<br>
+<br><br>
+
+<!-- ***************************** section ends here ******************* -->
+
+<!-- *********************** section starts here ************************ -->
+<font size=+2>Changes in FlameRobin 26.12.13</font><br>
+<br><br>
+
+<font size=+1 color="#AA0000"><B>Portable Version (#833, #844, #867, #871)</B></font><br>
+<br>
+- <b>Settings Next to the Program (#844)</b>: The portable version now keeps its settings in the folder <code>data</code> next to <code>flamerobin.exe</code>, if that folder exists and is writable. The portable ZIP contains it; installed versions work as before. If <code>data</code> has no settings yet, FlameRobin offers to copy the existing ones at startup and keeps the original files. The option <code>-uh</code> and the variable <code>FR_USER_HOME</code> still take priority.<br>
+- <b>Portable Mode on Linux (#867)</b>: A writable <code>data</code> folder next to the <code>flamerobin</code> executable is used on Linux too, for example with the <code>.tar.gz</code> package. The packages don't contain this folder, so nothing changes by default.<br>
+- <b>Crash Dumps and Browser Cache (#867, #871)</b>: On Windows, a portable installation also keeps its crash dumps and the WebView2 cache in the <code>data</code> folder instead of <code>%LOCALAPPDATA%\flamerobin</code>.<br>
+- <b>Custom Editor Styles Follow the User Directory (#844)</b>: Custom styles (<code>xml-styles</code>) are now read from the directory set with <code>-uh</code> or <code>FR_USER_HOME</code>. If you use one of these and have custom styles, copy your <code>xml-styles</code> folder there once.<br>
+<br><br>
+
+<font size=+1 color="#AA0000"><B>HiDPI Screens (#857, #872)</B></font><br>
+<br>
+- <b>Larger Tree and Toolbar Icons on Linux (#857)</b>: With GTK3 on a scaled screen, the icons of the database tree and the toolbars stayed at 16 pixels, far smaller than the text. They now follow the scale of the screen.<br>
+- <b>Tree Icons Follow Scale Changes (#872)</b>: The icons of the database tree are updated when the display scale changes while FlameRobin is running, for example when the window is moved to another monitor.<br>
+<br><br>
+
+<font size=+1 color="#AA0000"><B>Property Pages &amp; What's New (#868, #869, #870)</B></font><br>
+<br>
+- <b>Option to Disable Hardware Acceleration on Linux (#868, #869)</b>: If property windows stay blank, try the new preference under General: "Disable hardware acceleration for property pages". It is off by default and takes effect after a restart.<br>
+- <b>Blank "What's New" Page (#870)</b>: The page stayed empty when the system locale did not use UTF-8.<br>
+<br><br>
+
+<font size=+1 color="#AA0000"><B>Build (#858, #873)</B></font><br>
+<br>
+- <b>openSUSE (#858, #873)</b>: New script <code>utils/build-opensuse.sh</code> and instructions in <code>BUILD.md</code> for a build with the libraries of the distribution, without vcpkg, against GTK3 so that it runs natively on Wayland.<br>
+<br><br>
+
+<!-- ***************************** section ends here ******************* -->
+
+<!-- *********************** section starts here ************************ -->
 <font size=+2>Changes in FlameRobin 26.12.12</font><br>
 <br><br>
 

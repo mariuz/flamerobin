@@ -13,6 +13,12 @@ description: |
 grade: stable
 confinement: strict
 
+# FlameRobin looks for its templates, icons and documentation below the
+# install prefix /usr.
+layout:
+  /usr/share/flamerobin:
+    bind: $SNAP/usr/share/flamerobin
+
 apps:
   flamerobin:
     command: usr/bin/flamerobin
@@ -34,6 +40,10 @@ parts:
       - -DENABLE_VCPKG=ON
       - -DFB_CPP_BUILD_TESTS=OFF
       - -DBUILD_TESTING=OFF
+      # wxWidgets may get libtiff from the gdk-pixbuf of vcpkg, which contains
+      # it. The one of the GNOME runtime doesn't, so link libtiff of the
+      # system, which the runtime has too.
+      - -DCMAKE_EXE_LINKER_FLAGS=-Wl,--push-state,--no-as-needed,-l:libtiff.so.6,--pop-state
     override-pull: |
       craftctl default
       # Bootstrap vcpkg
@@ -58,7 +68,22 @@ parts:
         sleep 10
       done
       craftctl default
-      
+
+      # Add the vcpkg libraries that the GNOME runtime doesn't have. GTK and
+      # what it needs must come from the runtime: the desktop-launch script
+      # runs the GTK tools of the runtime, which fail with another GTK.
+      LIB_DIR="$SNAPCRAFT_PART_INSTALL/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR"
+      mkdir -p "$LIB_DIR"
+      ldd "$SNAPCRAFT_PART_BUILD/flamerobin" | awk '{print $3}' \
+        | grep -E 'vcpkg_installed/.*/lib(wx_|SDL2|fbclient)' \
+        | xargs -I {} install -v -m 644 {} "$LIB_DIR/"
+      # A libpng in wxWidgets that others can use crashes the GTK of the
+      # runtime (#878).
+      if nm -D --defined-only "$LIB_DIR"/libwx_gtk3u_core-*.so.* | grep -q ' png_'; then
+        echo "libwx_gtk3u_core exports libpng; see triplets/x64-linux.cmake"
+        exit 1
+      fi
+
       # Extract version for adopt-info
       MAJOR=$(grep FR_VERSION_MAJOR $SNAPCRAFT_PART_SRC/src/frversion.h | awk '{print $3}')
       MINOR=$(grep FR_VERSION_MINOR $SNAPCRAFT_PART_SRC/src/frversion.h | awk '{print $3}')

@@ -188,8 +188,19 @@ wxString loadEntireFile(const wxFileName& filename)
 
     std::stringstream ss;
     ss << filex.rdbuf();
-    wxString s(ss.str());
     filex.close();
+    const std::string bytes(ss.str());
+
+    // our files are UTF-8, whatever the current locale is; a failed
+    // conversion returns an empty string
+    wxString s(wxString::FromUTF8(bytes.c_str(), bytes.length()));
+    if (s.empty() && !bytes.empty())
+    {
+        // files of the user may have another encoding
+        s = wxString(bytes.c_str(), wxConvLibc, bytes.length());
+        if (s.empty())
+            s = wxString(bytes.c_str(), wxConvISO8859_1, bytes.length());
+    }
     return s;
 }
 

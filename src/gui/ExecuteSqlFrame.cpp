@@ -5994,6 +5994,7 @@ bool ExecuteSqlFrame::Show(bool show)
             updateTabEnvironment();
         }
         host->selectSqlEditor(panel_contents);
+        focusSqlEditorLater();
         return true;
     }
 
@@ -6002,7 +6003,28 @@ bool ExecuteSqlFrame::Show(bool show)
     // when ExecuteSqlFrame is created in maximized state
     if (IsMaximized())
         SendSizeEvent();
+    if (show)
+        focusSqlEditorLater();
     return retval;
+}
+
+void ExecuteSqlFrame::focusSqlEditorLater()
+{
+    // A new editor gets the keyboard, not the tree or the editor that opened
+    // it (#883). Do it later: the command that showed the editor, like a
+    // double click in the tree, can still move the focus after it.
+    wxWeakRef<ExecuteSqlFrame> self(this);
+    CallAfter([self]()
+        {
+            if (!self || self->isDestroyed())
+                return;
+            // keep it where it is in the editor, like the grid of
+            // statements that were executed right away
+            wxWindow* focus = FindFocus();
+            if (focus && self->panel_contents->IsDescendant(focus))
+                return;
+            self->styled_text_ctrl_sql->SetFocus();
+        });
 }
 
 void ExecuteSqlFrame::setViewMode(ViewMode mode)
