@@ -67,6 +67,7 @@
 #include "gui/ExecuteSql.h"
 #include "gui/ExecuteSqlFrame.h"
 #include "gui/EmbeddedContents.h"
+#include "gui/EnvironmentMarker.h"
 #include "gui/SqlEditorHost.h"
 #include "sql/SqlTokenizer.h"
 #include "engine/db/fbcpp/FbCppDatabase.h"
@@ -1255,22 +1256,37 @@ void ExecuteSqlFrame::updateEnvironmentBanner()
     if (databaseM->isProductionEnvironment())
     {
         label_env_banner->SetLabel(wxString::Format(_("[!] WARNING: PRODUCTION DATABASE (%s) - EXECUTE WITH CAUTION"), databaseM->getName_().c_str()));
-        panel_env_banner->SetBackgroundColour(wxColour(215, 45, 45));
-        panel_env_banner->Refresh();
         panel_env_banner->Show();
     }
     else if (databaseM->isStagingEnvironment())
     {
         label_env_banner->SetLabel(wxString::Format(_("[STAGING] Database: %s"), databaseM->getName_().c_str()));
-        panel_env_banner->SetBackgroundColour(wxColour(230, 140, 0));
-        panel_env_banner->Refresh();
         panel_env_banner->Show();
     }
     else
     {
         panel_env_banner->Hide();
     }
+    if (panel_env_banner->IsShown())
+    {
+        const wxString profile = databaseM->getEnvironmentProfile();
+        panel_env_banner->SetBackgroundColour(getEnvironmentColour(profile));
+        label_env_banner->SetForegroundColour(getEnvironmentTextColour(profile));
+        panel_env_banner->Refresh();
+    }
     panel_contents->Layout();
+    updateTabEnvironment();
+}
+
+void ExecuteSqlFrame::updateTabEnvironment()
+{
+    SqlEditorHost* host = SqlEditorHost::get();
+    if (!embeddedShownM || !databaseM || !host)
+        return;
+    host->setSqlEditorEnvironment(panel_contents,
+        databaseM->getEnvironmentProfile());
+    // the label and the tooltip of the tab name the database
+    updateFrameTitle();
 }
 
 bool ExecuteSqlFrame::doCanClose()
@@ -5794,6 +5810,11 @@ void ExecuteSqlFrame::SetTitle(const wxString& title)
     {
         label = databaseM->getName_() + ": " + label;
         tooltip = databaseM->getName_() + ": " + tooltip;
+        if (config().get("ShowEnvironmentInTabs", true))
+        {
+            tooltip = addEnvironmentToToolTip(
+                databaseM->getEnvironmentProfile(), tooltip);
+        }
     }
     host->setSqlEditorTitle(panel_contents, label, tooltip);
 }
@@ -5970,7 +5991,7 @@ bool ExecuteSqlFrame::Show(bool show)
             // zoom and sash position, but not the size of the hidden frame
             doReadConfigSettings(getName());
             host->addSqlEditor(this, panel_contents);
-            updateFrameTitle();
+            updateTabEnvironment();
         }
         host->selectSqlEditor(panel_contents);
         focusSqlEditorLater();
