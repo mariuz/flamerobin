@@ -35,7 +35,7 @@ enum TreeActivateSetting
     taSelectFromOrShowProperties = 3
 };
 
-constexpr int defaultTreeActivateSetting = taSelectFromOrShowProperties;
+constexpr int defaultTreeActivateSetting = taShowProperties;
 
 // Outcome of activating (double-clicking or pressing Enter on) a relation,
 // procedure, or SQL function node in MainFrame::OnTreeItemActivate().

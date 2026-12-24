@@ -55,6 +55,7 @@
 #include "frutils.h"
 #include "gui/AdvancedMessageDialog.h"
 #include "gui/controls/DataGridRows.h"
+#include "gui/controls/DataGridTable.h"
 #include "metadata/database.h"
 #include "metadata/server.h"
 #include "metadata/table.h"
@@ -844,6 +845,57 @@ bool runOfflineTests(const wxString& browseTemplate)
             "removeRows binds exact 8-byte RDB$DB_KEY") && ok;
     }
 
+    // 2b-2. Deleting from a sorted/filtered grid removes the records shown in
+    // the selected rows, not the ones at the same unsorted position (issue #836)
+    {
+        auto st = std::dynamic_pointer_cast<MockCatalogStatement>(mockDalDb->createStatement(mockTr));
+        st->colsM = {
+            { "DB_KEY", "DB_KEY", "NO_PK_TBL", fr::ColumnType::Char, 1, 8 },
+            { "COL1", "COL1", "NO_PK_TBL", fr::ColumnType::Varchar, 0, 32 }
+        };
+        auto keyOf = [](uint8_t n) {
+            return std::vector<uint8_t>{ 0x80, 0, 0, 0, 1, 0, 0, n };
+        };
+        const char* values[] = { "delta", "alpha", "charlie", "bravo" };
+        for (uint8_t i = 0; i < 4; ++i)
+        {
+            MockCatalogStatement::RowCell k, v;
+            k.isNull = false;
+            k.bytesVal = keyOf(i);
+            v.isNull = false;
+            v.strVal = values[i];
+            st->rowsM.push_back({ k, v });
+        }
+
+        DataGridTable table(st, db.get());
+        table.initialFetch(false);
+        table.fetchAllSynchronous();
+        ok = check(table.GetNumberRows() == 4, "DataGridTable fetched 4 rows") && ok;
+
+        table.sortColumn(1, true);
+        state->dmlCalls.clear();
+        wxArrayInt viewRows;
+        viewRows.Add(0);    // alpha, stored in row 1
+        viewRows.Add(1);    // bravo, stored in row 3
+        ok = check(table.removeViewRows(viewRows) == 2
+            && state->dmlCalls.size() == 2
+            && state->dmlCalls[0].byteParams[0] == keyOf(1)
+            && state->dmlCalls[1].byteParams[0] == keyOf(3),
+            "Deleting rows of a sorted grid deletes the displayed records") && ok;
+
+        table.clearFilterAndSort();
+        table.filterRows("charlie");
+        state->dmlCalls.clear();
+        ok = check(table.DeleteRows(0, 1)
+            && state->dmlCalls.size() == 1
+            && state->dmlCalls[0].byteParams[0] == keyOf(2),
+            "Deleting a row of a filtered grid deletes the displayed record") && ok;
+
+        state->dmlCalls.clear();
+        ok = check(!table.DeleteRows(5, 1) && state->dmlCalls.empty(),
+            "Deleting a row outside of the filtered grid does nothing") && ok;
+    }
+
     // 2c. External table remains read-only and non-deletable even if DB_KEY is selected
     {
         auto st = std::dynamic_pointer_cast<MockCatalogStatement>(mockDalDb->createStatement(mockTr));
@@ -944,7 +996,9 @@ bool runLiveFirebirdTests(const wxString& browseTemplate, const char* serverEnv)
 
     g_useRealFbCppDatabase = true;
 
-    wxString dbFile = wxString::Format("/tmp/fr_issue799_%lu.fdb",
+    const char* envPath = std::getenv("FR_TEST_DB_PATH");
+    const wxString baseDir = wxString::FromUTF8(envPath ? envPath : "/tmp");
+    wxString dbFile = baseDir + wxString::Format("/fr_issue799_%lu.fdb",
         static_cast<unsigned long>(wxGetProcessId()));
     if (wxFileExists(dbFile))
         wxRemoveFile(dbFile);
@@ -1091,7 +1145,7 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    wxString tmpHome = wxString::Format("/tmp/fr_issue799_home_%lu",
+    wxString tmpHome = wxFileName::GetTempDir() + wxString::Format("/fr_issue799_home_%lu",
         static_cast<unsigned long>(wxGetProcessId()));
     wxFileName::Mkdir(tmpHome, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL);
     config().setUserHomePath(tmpHome);

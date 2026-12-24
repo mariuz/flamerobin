@@ -1093,27 +1093,44 @@ void DataGridTable::setValueToNull(int row, int col)
 
 bool DataGridTable::DeleteRows(size_t pos, size_t numRows)
 {
+    wxArrayInt rows;
+    for (size_t i = 0; i < numRows; ++i)
+        rows.Add(int(pos + i));
+    return removeViewRows(rows) == numRows;
+}
+
+size_t DataGridTable::removeViewRows(const wxArrayInt& viewRows)
+{
+    // Translate all rows before anything is changed: in a sorted or filtered
+    // grid the view rows differ from the rows in the internal storage, and
+    // stopping a pending filter below may change the mapping
+    std::vector<int> realRows;
+    realRows.reserve(viewRows.GetCount());
+    for (size_t i = 0; i < viewRows.GetCount(); ++i)
+        realRows.push_back(getRealRowIndex(viewRows[i]));
+
+    const bool filterPending = isFiltering();
+    size_t removed = 0;
+
     // Needs explicit exception handling (see comment for SetValue)
     try
     {
         stopBackgroundFilter();
-        // remove rows from internal storage
-        wxString statement;
-        if (!rowsM.removeRows(pos, numRows, statement))
-            return false;
+        for (int realRow : realRows)
+        {
+            wxString statement;
+            if (realRow < 0 || !rowsM.removeRows(realRow, 1, statement))
+                break;
+            ++removed;
 
-        if (filterOrSortActiveM)
-            updateRowMapping();
-
-        // used in frame to show executed statements
-        wxGrid* grid = GetView();
-        wxCommandEvent evt2(wxEVT_FRDG_STATEMENT, grid->GetId());
-        evt2.SetString(statement);
-        wxPostEvent(grid, evt2);
-
-        if (numRows > 0)
-            grid->ForceRefresh();
-        return true;
+            // used in frame to show executed statements
+            if (wxGrid* grid = GetView())
+            {
+                wxCommandEvent evt(wxEVT_FRDG_STATEMENT, grid->GetId());
+                evt.SetString(statement);
+                wxPostEvent(grid, evt);
+            }
+        }
     }
     catch (const IBPP::Exception& e)
     {
@@ -1133,7 +1150,17 @@ bool DataGridTable::DeleteRows(size_t pos, size_t numRows)
             _("System error"), _("Unhandled exception"),
             AdvancedMessageDialogButtonsOk());
     }
-    return false;
+
+    // Removed rows are only marked as deleted, so the row mapping stays valid
+    // unless a filter that was still being computed had to be cancelled
+    if (filterPending)
+    {
+        updateRowMapping();
+        notifyViewRowsChanged();
+    }
+    else if (removed > 0 && GetView())
+        GetView()->ForceRefresh();
+    return removed;
 }
 
 DEFINE_EVENT_TYPE(wxEVT_FRDG_ROWCOUNT_CHANGED)

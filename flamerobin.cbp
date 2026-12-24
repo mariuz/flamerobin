@@ -107,6 +107,8 @@
 		<Unit filename="src/config/Config.h" />
 		<Unit filename="src/config/DatabaseConfig.cpp" />
 		<Unit filename="src/config/DatabaseConfig.h" />
+		<Unit filename="src/config/PortableSettings.cpp" />
+		<Unit filename="src/config/PortableSettings.h" />
 		<Unit filename="src/core/ArtProvider.cpp" />
 		<Unit filename="src/core/ArtProvider.h" />
 		<Unit filename="src/core/FRError.cpp" />
@@ -158,6 +160,9 @@
 		<Unit filename="src/gui/DataGeneratorFrame.h" />
 		<Unit filename="src/gui/DatabaseRegistrationDialog.cpp" />
 		<Unit filename="src/gui/DatabaseRegistrationDialog.h" />
+		<Unit filename="src/gui/EmbeddedContents.h" />
+		<Unit filename="src/gui/EnvironmentMarker.cpp" />
+		<Unit filename="src/gui/EnvironmentMarker.h" />
 		<Unit filename="src/gui/EventWatcherFrame.cpp" />
 		<Unit filename="src/gui/EventWatcherFrame.h" />
 		<Unit filename="src/gui/ExecuteSql.cpp" />
@@ -180,6 +185,7 @@
 		<Unit filename="src/gui/PreferencesDialog.h" />
 		<Unit filename="src/gui/PreferencesDialogSettings.cpp" />
 		<Unit filename="src/gui/PrivilegesDialog.cpp" />
+		<Unit filename="src/gui/PropertiesPaneHost.h" />
 		<Unit filename="src/gui/PrivilegesDialog.h" />
 		<Unit filename="src/gui/ProgressDialog.cpp" />
 		<Unit filename="src/gui/ProgressDialog.h" />
@@ -204,6 +210,7 @@
 		<Unit filename="src/gui/StartupFrame.cpp" />
 		<Unit filename="src/gui/StartupFrame.h" />
 		<Unit filename="src/gui/StyleGuide.cpp" />
+		<Unit filename="src/gui/SqlEditorHost.h" />
 		<Unit filename="src/gui/StyleGuide.h" />
 		<Unit filename="src/gui/TreeActivateAction.h" />
 		<Unit filename="src/gui/TriggerWizardDialog.cpp" />
@@ -214,6 +221,10 @@
 		<Unit filename="src/gui/UsernamePasswordDialog.h" />
 		<Unit filename="src/gui/controls/DBHTreeControl.cpp" />
 		<Unit filename="src/gui/controls/DBHTreeControl.h" />
+		<Unit filename="src/gui/controls/CompletionListSettings.h" />
+		<Unit filename="src/gui/controls/CompletionPopup.cpp" />
+		<Unit filename="src/gui/controls/CompletionPopup.h" />
+		<Unit filename="src/gui/controls/CompletionPopupUtils.h" />
 		<Unit filename="src/gui/controls/DataGrid.cpp" />
 		<Unit filename="src/gui/controls/DataGrid.h" />
 		<Unit filename="src/gui/controls/DataGridRowBuffer.cpp" />

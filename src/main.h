@@ -34,9 +34,18 @@ private:
     // Open databases whose file names were given as command line parameters
     wxArrayString cmdlineParamsM;
     bool mcpModeM;
+    // empty if this is not a portable installation
+    wxString portableDataDirM;
     void openDatabasesFromParams(MainFrame* frFrame);
     // Reads the environment variables that influence FR's behaviour.
     void checkEnvironment();
+    // Uses the folder "data" next to the executable for the settings if there
+    // is one. The environment and the command line can still override this.
+    void checkPortableMode();
+    // Offers to copy the existing settings to the empty portable data folder.
+    void offerToCopySettings();
+    // Applies the web view settings, before the first web view is created.
+    void applyWebViewSettings();
     // Reads the command line params that influence FR's behaviour.
     void parseCommandLine();
     // Translates the supported macros (like $app and $user) in path

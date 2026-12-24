@@ -883,7 +883,7 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    wxString tmpHome = wxString::Format("/tmp/fr_pr812_home_%lu",
+    wxString tmpHome = wxFileName::GetTempDir() + wxString::Format("/fr_pr812_home_%lu",
         static_cast<unsigned long>(wxGetProcessId()));
     wxFileName::Mkdir(tmpHome, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL);
     config().setUserHomePath(tmpHome);

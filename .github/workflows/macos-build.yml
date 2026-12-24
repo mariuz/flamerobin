@@ -42,7 +42,7 @@ jobs:
       uses: actions/cache@v6
       with:
         path: vcpkg_archives
-        key: ${{ runner.os }}-vcpkg-bin-${{ hashFiles('vcpkg.json') }}
+        key: ${{ runner.os }}-vcpkg-bin-${{ hashFiles('vcpkg.json', 'triplets/arm64-osx.cmake') }}
         restore-keys: |
             ${{ runner.os }}-vcpkg-bin-
 
@@ -76,13 +76,12 @@ jobs:
       run: |
         mkdir -p vcpkg_archives
         cmake -S . -B Build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/Applications \
-              -DCMAKE_TOOLCHAIN_FILE=vcpkg/scripts/buildsystems/vcpkg.cmake -DENABLE_VCPKG=ON \
-              -DBUILD_TESTING=OFF
+              -DCMAKE_TOOLCHAIN_FILE=vcpkg/scripts/buildsystems/vcpkg.cmake -DENABLE_VCPKG=ON
 
     # FlameRobin Compilation
     - name: Build FlameRobin
       run: |
-        cmake --build Build --config Release -j$(sysctl -n hw.ncpu)
+        cmake --build Build --config Release --target flamerobin -j$(sysctl -n hw.ncpu)
 
     # Check where the generated app bundle is
     - name: Locate the compiled app bundle
@@ -108,3 +107,51 @@ jobs:
       with:
         name: flamerobin-macos-${{ env.FLAMEROBIN_VERSION }}
         path: Build/flamerobin.app
+
+    # The tests run last, so that the app bundle is available even if one fails.
+    - name: Build tests
+      run: cmake --build Build --config Release -j$(sysctl -n hw.ncpu)
+
+    - name: Run tests
+      run: ctest --test-dir Build --output-on-failure --no-tests=error --timeout 300
+
+    # The client in the app has to use the ICU libraries in the app
+    - name: Test time zone names with the client of the app
+      run: |
+        FRAMEWORKS="$PWD/Build/flamerobin.app/Contents/Frameworks"
+        DYLD_PRINT_LIBRARIES=1 ./Build/time_zone_name_test "$(ls "$FRAMEWORKS"/libfbclient*)" > out.txt 2>&1 || { cat out.txt; exit 1; }
+        grep -E "PASSED|FAILED|libicu|libfbclient" out.txt
+        grep -q "$FRAMEWORKS/libicui18n" out.txt
+
+    # Like on Linux, a problem with the Firebird 6 snapshot doesn't fail the build.
+    # The package replaces Firebird 5, creates SYSDBA and starts the server.
+    - name: Install Firebird 6 snapshot
+      id: fb6
+      continue-on-error: true
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        gh release download snapshot-master -R FirebirdSQL/snapshots -p 'Firebird-6*-macos-arm64.pkg' -D firebird6
+        ls firebird6
+        sudo installer -pkg "$(ls firebird6/*.pkg | head -n1)" -target /
+        for i in {1..30}; do
+          nc -z 127.0.0.1 3050 && exit 0
+          sleep 1
+        done
+        echo "Firebird did not start in time."
+        exit 1
+
+    - name: Run tests against Firebird 6 snapshot
+      if: steps.fb6.outcome == 'success'
+      continue-on-error: true
+      env:
+        IBPP_TEST_SERVER: localhost/3050
+      run: |
+        result=0
+        ctest --test-dir Build -L firebird --output-on-failure --no-tests=error --timeout 300 || result=$?
+        # what lost_connection_test found out about SIGPIPE
+        grep "INFO:" Build/Testing/Temporary/LastTest.log || true
+        [ "$result" -eq 0 ] || {
+          echo "::warning::Tests against the Firebird 6 snapshot failed (macOS)"
+          exit 1
+        }

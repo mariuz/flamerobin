@@ -318,6 +318,7 @@ void DataGrid::showPopupMenu(wxPoint cursorPos)
     m.AppendSeparator();
 
     m.Append(Cmds::DataGrid_SetFieldToNULL, _("Set field to NULL"));
+    m.Append(Cmds::DataGrid_Delete_row, _("Delete row(s)"));
     m.AppendSeparator();
 
     PopupMenu(&m, cursorPos);

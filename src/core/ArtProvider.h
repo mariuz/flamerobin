@@ -114,7 +114,8 @@ class ArtProvider : public wxArtProvider
 {
 private:
     wxBitmap loadBitmapFromFile(const wxArtID& id, wxSize size);
-    wxBitmapBundle loadBitmapBundleFromFile(const wxArtID& id);
+    wxBitmapBundle loadBitmapBundleFromFile(const wxArtID& id,
+        const wxSize& defaultSize);
 protected:
     virtual wxBitmap CreateBitmap(const wxArtID& id, const wxArtClient& client,
         const wxSize& size) override;

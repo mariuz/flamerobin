@@ -188,6 +188,7 @@ list(APPEND SOURCE_LIST
         ${SOURCEDIR}/config/DatabaseConfig.cpp
         ${SOURCEDIR}/config/LocaleManager.cpp
         ${SOURCEDIR}/config/LocalSettings.cpp
+        ${SOURCEDIR}/config/PortableSettings.cpp
         ${SOURCEDIR}/engine/db/DatabaseFactory.cpp
 
         ${SOURCEDIR}/engine/db/fbcpp/FbCppDatabase.cpp
@@ -253,6 +254,7 @@ list(APPEND SOURCE_LIST
         ${SOURCEDIR}/gui/DataImportDialog.cpp
         ${SOURCEDIR}/gui/DataGeneratorFrame.cpp
         ${SOURCEDIR}/gui/EditBlobDialog.cpp
+        ${SOURCEDIR}/gui/EnvironmentMarker.cpp
         ${SOURCEDIR}/gui/EventWatcherFrame.cpp
         ${SOURCEDIR}/gui/ExecuteSql.cpp
         ${SOURCEDIR}/gui/ExecuteSqlFrame.cpp
@@ -301,6 +303,7 @@ list(APPEND SOURCE_LIST
         ${SOURCEDIR}/gui/UserDialog.cpp
         ${SOURCEDIR}/gui/UsernamePasswordDialog.cpp
         ${SOURCEDIR}/gui/controls/ControlUtils.cpp
+        ${SOURCEDIR}/gui/controls/CompletionPopup.cpp
         ${SOURCEDIR}/gui/controls/DataGrid.cpp
         ${SOURCEDIR}/gui/controls/DataGridFilterUtils.cpp
         ${SOURCEDIR}/gui/controls/DataGridRowBuffer.cpp
@@ -370,6 +373,7 @@ list(APPEND HEADER_LIST
         ${SOURCEDIR}/config/DatabaseConfig.h
         ${SOURCEDIR}/config/LocaleManager.h
         ${SOURCEDIR}/config/LocalSettings.h
+        ${SOURCEDIR}/config/PortableSettings.h
         ${SOURCEDIR}/engine/db/DatabaseBackend.h
         ${SOURCEDIR}/engine/db/IDatabase.h
         ${SOURCEDIR}/engine/db/ITransaction.h
@@ -425,6 +429,8 @@ list(APPEND HEADER_LIST
         ${SOURCEDIR}/gui/DataImportDialog.h
         ${SOURCEDIR}/gui/DataGeneratorFrame.h
         ${SOURCEDIR}/gui/EditBlobDialog.h
+        ${SOURCEDIR}/gui/EmbeddedContents.h
+        ${SOURCEDIR}/gui/EnvironmentMarker.h
         ${SOURCEDIR}/gui/EventWatcherFrame.h
         ${SOURCEDIR}/gui/ExecuteSql.h
         ${SOURCEDIR}/gui/ExecuteSqlFrame.h
@@ -445,6 +451,7 @@ list(APPEND HEADER_LIST
         ${SOURCEDIR}/gui/PreferencesDialog.h
         ${SOURCEDIR}/gui/PreferencesDialogStyle.h
         ${SOURCEDIR}/gui/PrivilegesDialog.h
+        ${SOURCEDIR}/gui/PropertiesPaneHost.h
         ${SOURCEDIR}/gui/ProgressDialog.h
         ${SOURCEDIR}/gui/ReorderFieldsDialog.h
         ${SOURCEDIR}/gui/ReplicationStatusFrame.h
@@ -461,12 +468,16 @@ list(APPEND HEADER_LIST
         ${SOURCEDIR}/gui/StatementHistoryDialog.h
         ${SOURCEDIR}/gui/StatsOutputCtrl.h
         ${SOURCEDIR}/gui/StatsOutputModel.h
+        ${SOURCEDIR}/gui/SqlEditorHost.h
         ${SOURCEDIR}/gui/StyleGuide.h
         ${SOURCEDIR}/gui/TreeActivateAction.h
         ${SOURCEDIR}/gui/UpdateChecker.h
         ${SOURCEDIR}/gui/UserDialog.h
         ${SOURCEDIR}/gui/UsernamePasswordDialog.h
         ${SOURCEDIR}/gui/controls/ControlUtils.h
+        ${SOURCEDIR}/gui/controls/CompletionListSettings.h
+        ${SOURCEDIR}/gui/controls/CompletionPopup.h
+        ${SOURCEDIR}/gui/controls/CompletionPopupUtils.h
         ${SOURCEDIR}/gui/controls/DataGrid.h
         ${SOURCEDIR}/gui/controls/DataGridFilterUtils.h
         ${SOURCEDIR}/gui/controls/DataGridRowBuffer.h
@@ -810,6 +821,18 @@ if (APPLE)
             MACOSX_BUNDLE_ICON_FILE "flamerobin.icns"
             MACOSX_BUNDLE_INFO_STRING "FlameRobin, Copyright 2004-${CURYEAR} FlameRobin Team"
     )
+
+    # The Firebird client of vcpkg is copied into the app, but not the ICU
+    # libraries that it loads at run time. The client of the Firebird package
+    # has its own ones.
+    if (ENABLE_VCPKG AND FBCLIENT_LIBRARY MATCHES "vcpkg_installed")
+        add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+            COMMAND "${CMAKE_SOURCE_DIR}/utils/bundle-macos-icu.sh"
+                "${FBCLIENT_LIBRARY_DIR}"
+                "$<TARGET_BUNDLE_CONTENT_DIR:${PROJECT_NAME}>/Frameworks"
+            VERBATIM
+        )
+    endif ()
 endif (APPLE)
 
 find_package(nlohmann_json CONFIG QUIET)
@@ -826,6 +849,13 @@ if (ENABLE_VCPKG)
     if (WIN32)
         find_package(crashpad CONFIG REQUIRED)
         list(APPEND FR_LIBS crashpad::crashpad)
+    endif ()
+else ()
+    find_package(Boost QUIET COMPONENTS filesystem)
+    if (TARGET Boost::filesystem)
+        list(APPEND FR_LIBS Boost::filesystem)
+    elseif (FR_BOOST_FILESYSTEM_LIBRARY)
+        list(APPEND FR_LIBS "${FR_BOOST_FILESYSTEM_LIBRARY}")
     endif ()
 endif ()
 
@@ -987,6 +1017,27 @@ add_executable(fbcpp_client_cache_test
 )
 target_link_libraries(fbcpp_client_cache_test fb-cpp::fb-cpp ${wxWidgets_LIBRARIES} ${FR_LIBS})
 add_test(NAME fbcpp_client_cache_test COMMAND fbcpp_client_cache_test)
+
+# The client must find its ICU libraries. On Windows they come with the
+# Firebird client that is added to the packages, not with the one of vcpkg.
+if (NOT WIN32)
+    add_executable(time_zone_name_test
+        ${SOURCEDIR}/engine/db/fbcpp/TimeZoneNameTest.cpp
+        ${SOURCEDIR}/engine/db/DatabaseFactory.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppDatabase.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppTransaction.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppStatement.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppService.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppBlob.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppExtensions.cpp
+        ${SOURCEDIR}/core/FRError.cpp
+        ${SOURCEDIR}/core/FRInt128.cpp
+        ${SOURCEDIR}/core/FRDecimal.cpp
+        ${SOURCEDIR}/core/StringUtils.cpp
+    )
+    target_link_libraries(time_zone_name_test fb-cpp::fb-cpp ${wxWidgets_LIBRARIES} ${FR_LIBS})
+    add_test(NAME time_zone_name_test COMMAND time_zone_name_test)
+endif ()
 
 add_executable(dal_types_test
     ${SOURCEDIR}/engine/db/DalTypesTest.cpp
@@ -1287,6 +1338,54 @@ add_executable(execute_routine_dialog_test
 target_link_libraries(execute_routine_dialog_test ${wxWidgets_LIBRARIES} ${FR_LIBS})
 add_test(NAME execute_routine_dialog_test COMMAND execute_routine_dialog_test)
 
+add_executable(completion_popup_test
+    ${SOURCEDIR}/gui/controls/CompletionPopupTest.cpp
+)
+target_link_libraries(completion_popup_test ${wxWidgets_LIBRARIES})
+add_test(NAME completion_popup_test COMMAND completion_popup_test)
+
+# A closed frame isn't closed again before wx deletes it.
+add_executable(base_frame_test
+    ${SOURCEDIR}/gui/BaseFrameTest.cpp
+    ${SOURCEDIR}/gui/BaseFrame.cpp
+    ${SOURCEDIR}/config/Config.cpp
+    ${SOURCEDIR}/core/Observer.cpp
+    ${SOURCEDIR}/core/Subject.cpp
+    ${SOURCEDIR}/core/FRError.cpp
+    ${SOURCEDIR}/sql/TestStringUtils.cpp
+)
+target_link_libraries(base_frame_test ${wxWidgets_LIBRARIES})
+add_test(NAME base_frame_test COMMAND base_frame_test)
+
+# Marker of the environment in tabs (issue #864).
+add_executable(environment_marker_test
+    ${SOURCEDIR}/gui/EnvironmentMarkerTest.cpp
+    ${SOURCEDIR}/gui/EnvironmentMarker.cpp
+)
+target_link_libraries(environment_marker_test ${wxWidgets_LIBRARIES})
+add_test(NAME environment_marker_test COMMAND environment_marker_test)
+
+# Event forwarding and host discovery for embedded tabs and dockable panes (#841).
+add_executable(embedded_contents_test
+    ${SOURCEDIR}/gui/EmbeddedContentsTest.cpp
+)
+target_link_libraries(embedded_contents_test ${wxWidgets_LIBRARIES})
+add_test(NAME embedded_contents_test COMMAND embedded_contents_test)
+
+# Preference for the number of rows in the completion list (issue #835, PR #842).
+add_executable(completion_list_rows_test
+    ${SOURCEDIR}/gui/controls/CompletionListRowsTest.cpp
+    ${SOURCEDIR}/gui/controls/CompletionPopup.cpp
+    ${SOURCEDIR}/config/Config.cpp
+    ${SOURCEDIR}/core/Observer.cpp
+    ${SOURCEDIR}/core/Subject.cpp
+    ${SOURCEDIR}/core/FRError.cpp
+    ${SOURCEDIR}/sql/TestStringUtils.cpp
+)
+target_compile_definitions(completion_list_rows_test PRIVATE FR_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_link_libraries(completion_list_rows_test ${wxWidgets_LIBRARIES})
+add_test(NAME completion_list_rows_test COMMAND completion_list_rows_test)
+
 add_executable(data_grid_null_sort_test
     ${SOURCEDIR}/gui/controls/DataGridNullSortTest.cpp
     ${SQL_TEST_STUB_SOURCES}
@@ -1326,6 +1425,18 @@ add_executable(uri_processor_test
 target_link_libraries(uri_processor_test ${wxWidgets_LIBRARIES} ${FR_LIBS})
 add_test(NAME uri_processor_test COMMAND uri_processor_test)
 
+add_executable(portable_settings_test
+    ${SOURCEDIR}/config/PortableSettingsTest.cpp
+    ${SOURCEDIR}/config/PortableSettings.cpp
+    ${SOURCEDIR}/config/Config.cpp
+    ${SOURCEDIR}/core/Observer.cpp
+    ${SOURCEDIR}/core/Subject.cpp
+    ${SOURCEDIR}/core/FRError.cpp
+    ${SOURCEDIR}/sql/TestStringUtils.cpp
+)
+target_link_libraries(portable_settings_test ${wxWidgets_LIBRARIES} ${FR_LIBS})
+add_test(NAME portable_settings_test COMMAND portable_settings_test)
+
 add_executable(tree_activate_action_test
     ${SOURCEDIR}/gui/TreeActivateActionTest.cpp
 )
@@ -1357,6 +1468,17 @@ add_executable(code_template_alias_test
 )
 target_link_libraries(code_template_alias_test ${wxWidgets_LIBRARIES} ${FR_LIBS})
 add_test(NAME code_template_alias_test COMMAND code_template_alias_test)
+
+add_executable(load_entire_file_test
+    ${SOURCEDIR}/core/LoadEntireFileTest.cpp
+    ${SOURCEDIR}/config/Config.cpp
+    ${SOURCEDIR}/core/Observer.cpp
+    ${SOURCEDIR}/core/Subject.cpp
+    ${SOURCEDIR}/core/FRError.cpp
+    ${SOURCEDIR}/core/StringUtils.cpp
+)
+target_link_libraries(load_entire_file_test ${wxWidgets_LIBRARIES} ${FR_LIBS})
+add_test(NAME load_entire_file_test COMMAND load_entire_file_test)
 
 add_executable(printable_html_window_test
     ${SOURCEDIR}/gui/controls/PrintableHtmlWindowTest.cpp
@@ -1412,6 +1534,27 @@ add_executable(fbcpp_execute_block_test
 )
 target_link_libraries(fbcpp_execute_block_test fb-cpp::fb-cpp ${wxWidgets_LIBRARIES} ${FR_LIBS})
 add_test(NAME fbcpp_execute_block_test COMMAND fbcpp_execute_block_test)
+
+# A lost connection must be an error and not end the program (SIGPIPE, which
+# Windows doesn't have).
+if (NOT WIN32)
+    add_executable(lost_connection_test
+        ${SOURCEDIR}/engine/db/fbcpp/LostConnectionTest.cpp
+        ${SOURCEDIR}/engine/db/DatabaseFactory.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppDatabase.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppTransaction.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppStatement.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppService.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppBlob.cpp
+        ${SOURCEDIR}/engine/db/fbcpp/FbCppExtensions.cpp
+        ${SOURCEDIR}/core/FRInt128.cpp
+        ${SOURCEDIR}/core/FRDecimal.cpp
+        ${SOURCEDIR}/core/FRError.cpp
+        ${SOURCEDIR}/core/StringUtils.cpp
+    )
+    target_link_libraries(lost_connection_test fb-cpp::fb-cpp ${wxWidgets_LIBRARIES} ${FR_LIBS})
+    add_test(NAME lost_connection_test COMMAND lost_connection_test)
+endif ()
 
 # Unit and regression test for issue #780 (Current-statement Statistics tab,
 # Statistics History tab, collapsible formatting, and history sync).
@@ -1514,6 +1657,11 @@ set(METADATA_DB_TEST_SOURCES
 # Regression test for issue #799 (Automatic RDB$DB_KEY in Browse data when table lacks PK/UNIQUE).
 add_executable(browse_data_dbkey_test
     ${SOURCEDIR}/metadata/BrowseDataDbKeyTest.cpp
+    ${SOURCEDIR}/gui/controls/DataGridTable.cpp
+    ${SOURCEDIR}/gui/controls/DataGrid.cpp
+    ${SOURCEDIR}/gui/FRLayoutConfig.cpp
+    ${SOURCEDIR}/gui/FRStyle.cpp
+    ${SOURCEDIR}/gui/FRStyleManager.cpp
     ${SOURCEDIR}/gui/controls/DataGridRows.cpp
     ${SOURCEDIR}/gui/controls/DataGridRowBuffer.cpp
     ${SOURCEDIR}/gui/controls/DataGridFilterUtils.cpp
@@ -1538,6 +1686,46 @@ add_executable(isql_launcher_test
 )
 target_link_libraries(isql_launcher_test ${wxWidgets_LIBRARIES} ${FR_LIBS})
 add_test(NAME isql_launcher_test COMMAND isql_launcher_test)
+
+# Regression test for PR #857 (ArtProvider SVG bundle default sizes for embedded and installed SVGs).
+add_executable(art_provider_bundle_size_test
+    ${SOURCEDIR}/core/ArtProviderBundleSizeTest.cpp
+    ${SOURCEDIR}/core/ArtProvider.cpp
+    ${SOURCEDIR}/gui/FRStyleManager.cpp
+    ${SOURCEDIR}/gui/FRStyle.cpp
+    ${SOURCEDIR}/config/Config.cpp
+    ${SOURCEDIR}/core/Observer.cpp
+    ${SOURCEDIR}/core/Subject.cpp
+    ${SOURCEDIR}/core/FRError.cpp
+    ${SOURCEDIR}/core/StringUtils.cpp
+)
+target_link_libraries(art_provider_bundle_size_test ${wxWidgets_LIBRARIES} ${FR_LIBS})
+add_test(NAME art_provider_bundle_size_test COMMAND art_provider_bundle_size_test)
+
+# Regression test for issue #862 (Database::reconnect preserves open frames/SQL editors and skips full metadata refresh).
+add_executable(database_reconnect_test
+    ${SOURCEDIR}/metadata/DatabaseReconnectTest.cpp
+    ${METADATA_DB_TEST_SOURCES}
+)
+target_link_libraries(database_reconnect_test fb-cpp::fb-cpp ${wxWidgets_LIBRARIES} ${FR_LIBS})
+add_test(NAME database_reconnect_test COMMAND database_reconnect_test)
+
+# Tests that use a Firebird server if IBPP_TEST_SERVER is set, run only these
+# with "ctest -L firebird".
+set_tests_properties(
+    benchmark_runner_test
+    browse_data_dbkey_test
+    dal_types_test
+    database_security_status_test
+    dml_returning_test
+    fbcpp_execute_block_test
+    fbcpp_service_test
+    profiler_test
+    PROPERTIES LABELS firebird
+)
+if (NOT WIN32)
+    set_tests_properties(lost_connection_test PROPERTIES LABELS firebird)
+endif ()
 
 endif (BUILD_TESTING)
 

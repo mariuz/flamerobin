@@ -54,6 +54,8 @@
 #include "gui/AdvancedMessageDialog.h"
 #include "gui/CommandIds.h"
 #include "gui/CommandManager.h"
+#include "gui/controls/CompletionListSettings.h"
+#include "gui/controls/CompletionPopup.h"
 #include "gui/controls/ControlUtils.h"
 #include "gui/controls/DataGrid.h"
 #include "gui/controls/DataGridTable.h"
@@ -64,6 +66,9 @@
 #include "gui/EditBlobDialog.h"
 #include "gui/ExecuteSql.h"
 #include "gui/ExecuteSqlFrame.h"
+#include "gui/EmbeddedContents.h"
+#include "gui/EnvironmentMarker.h"
+#include "gui/SqlEditorHost.h"
 #include "sql/SqlTokenizer.h"
 #include "engine/db/fbcpp/FbCppDatabase.h"
 #include "engine/db/fbcpp/FbCppTransaction.h"
@@ -266,7 +271,7 @@ bool SqlEditorDropTarget::OnDropText(wxCoord, wxCoord, const wxString& text)
 
 // Setup the Scintilla editor
 SqlEditor::SqlEditor(wxWindow *parent, wxWindowID id)
-    : SearchableEditor(parent, id)
+    : SearchableEditor(parent, id), completionPopupM(nullptr)
 {
     /*wxString s;
     if (config().getValue("SqlEditorFont", s) && !s.empty())
@@ -401,7 +406,7 @@ void SqlEditor::OnKeyDown(wxKeyEvent& event)
 
 void SqlEditor::OnContextMenu(wxContextMenuEvent& event)
 {
-    if (AutoCompActive() || CallTipActive())
+    if (isCompletionListActive() || CallTipActive())
         return;
     SetFocus();
 
@@ -434,13 +439,49 @@ void SqlEditor::OnContextMenu(wxContextMenuEvent& event)
     PopupMenu(&m, calcContextMenuPosition(event.GetPosition(), this));
 }
 
+void SqlEditor::showCompletionList(int lenEntered, const wxString& words)
+{
+    // set this every time, so that a changed preference is used immediately
+    const int rows = getCompletionListRows(config());
+#ifdef __WXMAC__
+    // a popup window would take the focus from the editor on macOS
+    AutoCompSetMaxHeight(rows);
+    AutoCompShow(lenEntered, words);
+#else
+    if (!completionPopupM)
+    {
+        completionPopupM = new CompletionPopup(this);
+        completionPopupM->setResizeHandler([](int newRows, int newWidth)
+        {
+            config().setValue("AutoCompleteVisibleRows", newRows);
+            config().setValue("AutoCompleteListWidth", newWidth);
+        });
+    }
+    completionPopupM->setPreferredSize(rows,
+        config().get("AutoCompleteListWidth", 0));
+    completionPopupM->showList(lenEntered, wxSplit(words, ' ', '\0'));
+#endif
+}
+
+bool SqlEditor::isCompletionListActive()
+{
+    return AutoCompActive() || (completionPopupM && completionPopupM->isActive());
+}
+
+void SqlEditor::cancelCompletionList()
+{
+    if (AutoCompActive())
+        AutoCompCancel();
+    if (completionPopupM)
+        completionPopupM->cancel();
+}
+
 void SqlEditor::OnKillFocus(wxFocusEvent& event)
 {
 // Milan: this makes STC crash on Mac (tested on Mavericks and Yosemite with wx3.0.x
 //        because showing autocomplete box makes the edit control use focus)
 #ifndef __WXMAC__
-    if (AutoCompActive())
-        AutoCompCancel();
+    cancelCompletionList();
 #endif
     if (CallTipActive())
         CallTipCancel();
@@ -557,6 +598,34 @@ public:
     }
 };
 
+// The contents of an SQL editor, which can be a tab of the main window
+class SqlEditorContents: public EmbeddedContents
+{
+public:
+    SqlEditorContents(ExecuteSqlFrame* owner)
+        : EmbeddedContents(owner), editorM(owner)
+    {
+    }
+
+    ExecuteSqlFrame* getOwner() const { return editorM; }
+
+private:
+    ExecuteSqlFrame* editorM;
+};
+
+/* static */
+ExecuteSqlFrame* ExecuteSqlFrame::fromWindow(wxWindow* window)
+{
+    for (; window; window = window->GetParent())
+    {
+        if (SqlEditorContents* contents = dynamic_cast<SqlEditorContents*>(window))
+            return contents->getOwner();
+        if (window->IsTopLevel())
+            break;
+    }
+    return nullptr;
+}
+
 // MB: we don't use the 'parent' parameter here, because of some ugly bugs.
 //     For example, if user clicks the 'drop trigger' link on the trigger
 //     property page, it creates new ExecuteSqlFrame with trigger property
@@ -579,6 +648,8 @@ ExecuteSqlFrame::ExecuteSqlFrame(wxWindow* WXUNUSED(parent), int id,
         Observer(), databaseM(db.get()), databasePtrM(db)
 {
     wxASSERT(db);
+    embeddedM = SqlEditorHost::get() != nullptr;
+    canMoveToTabM = embeddedM;
 
     loadingM = true;
     sashPositionM = 0;
@@ -597,11 +668,11 @@ ExecuteSqlFrame::ExecuteSqlFrame(wxWindow* WXUNUSED(parent), int id,
     timerBlobEditorM.SetOwner(this, TIMER_ID_UPDATE_BLOB);
     timerFilterDebounceM.SetOwner(this, TIMER_ID_FILTER_DEBOUNCE);
 
+    // first, in a tab the toolbar is a child of the contents
+    panel_contents = new SqlEditorContents(this);
+
     buildToolbar(CommandManager::get());
     buildMainMenu(CommandManager::get());
-
-    panel_contents = new wxPanel(this, -1, wxDefaultPosition, wxDefaultSize,
-        wxTAB_TRAVERSAL);
 
     panel_env_banner = new wxPanel(panel_contents, -1);
     wxBoxSizer* sizer_banner = new wxBoxSizer(wxHORIZONTAL);
@@ -623,6 +694,7 @@ ExecuteSqlFrame::ExecuteSqlFrame(wxWindow* WXUNUSED(parent), int id,
 
     notebook_1 = new wxNotebook(splitter_window_1, -1, wxDefaultPosition,
         wxDefaultSize, 0);
+    config().attachObserver(this, false);
     stylerManager().attachObserver(this, false);
 
     notebook_pane_1 = new wxPanel(notebook_1, -1);
@@ -728,7 +800,16 @@ ExecuteSqlFrame::ExecuteSqlFrame(wxWindow* WXUNUSED(parent), int id,
     // no wxSTB_SHOW_TIPS: updateConnectionStatus() sets its own tooltip
     // (with the wire encryption), which wx does not allow together with
     // the automatic tooltips for ellipsized fields (issue #831)
-    statusbar_1 = CreateStatusBar(4, wxSTB_DEFAULT_STYLE & ~wxSTB_SHOW_TIPS);
+    if (embeddedM)
+    {
+        // in the tab, above the status bar of the main window
+        wxStatusBar* statusBar = new wxStatusBar(panel_contents,
+            wxID_ANY, wxSTB_DEFAULT_STYLE & ~(wxSTB_SHOW_TIPS | wxSTB_SIZEGRIP));
+        statusBar->SetFieldsCount(4);
+        statusbar_1 = statusBar;
+    }
+    else
+        statusbar_1 = CreateStatusBar(4, wxSTB_DEFAULT_STYLE & ~wxSTB_SHOW_TIPS);
     SetStatusBarPane(-1);
     button_status_cancel = new wxButton(statusbar_1, Cmds::Query_Cancel,
         _("Cancel"), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
@@ -846,7 +927,13 @@ bool ExecuteSqlFrame::isTransactionStarted()
 
 void ExecuteSqlFrame::buildToolbar(CommandManager& cm)
 {
-    toolBarM = CreateToolBar(wxTB_FLAT | wxTB_HORIZONTAL, wxID_ANY);
+    if (embeddedM)
+    {
+        toolBarM = new wxToolBar(panel_contents, wxID_ANY, wxDefaultPosition,
+            wxDefaultSize, wxTB_FLAT | wxTB_HORIZONTAL);
+    }
+    else
+        toolBarM = CreateToolBar(wxTB_FLAT | wxTB_HORIZONTAL, wxID_ANY);
 
     wxSize bmpSize = wxArtProvider::GetSizeHint(wxART_TOOLBAR);
     if (bmpSize == wxDefaultSize)
@@ -983,6 +1070,18 @@ void ExecuteSqlFrame::buildMainMenu(CommandManager& cm)
     viewMenu->AppendCheckItem(Cmds::View_SplitView,
         cm.getMainMenuItemText(_("&Split view"), Cmds::View_SplitView));
     viewMenu->AppendSeparator();
+    if (canMoveToTabM)
+    {
+        viewMenu->Append(Cmds::View_MoveToWindow,
+            _("Move to separate &window"));
+        SqlEditorHost* host = SqlEditorHost::get();
+        if (host && host->hasDockablePanes())
+        {
+            viewMenu->Append(Cmds::Menu_ResetWindowLayout,
+                _("Reset window &layout"));
+        }
+        viewMenu->AppendSeparator();
+    }
     viewMenu->AppendCheckItem(Cmds::View_Wrap_long_lines,
         _("&Wrap long lines"));
     menuBarM->Append(viewMenu, _("&View"));
@@ -1044,6 +1143,9 @@ void ExecuteSqlFrame::buildMainMenu(CommandManager& cm)
         cm.getMainMenuItemText(_("&Commit transaction"), Cmds::Query_Commit));
     statementMenu->Append(Cmds::Query_Rollback,
         cm.getMainMenuItemText(_("&Rollback transaction"), Cmds::Query_Rollback));
+    statementMenu->AppendSeparator();
+    statementMenu->Append(Cmds::Query_Reconnect,
+        cm.getMainMenuItemText(_("Reconnec&t database"), Cmds::Query_Reconnect));
     menuBarM->Append(statementMenu, _("&Statement"));
 
     wxMenu* gridMenu = new wxMenu();
@@ -1079,7 +1181,9 @@ void ExecuteSqlFrame::buildMainMenu(CommandManager& cm)
     gridMenu->AppendCheckItem(Cmds::DataGrid_Log_changes, _("&Log data changes"));
     menuBarM->Append(gridMenu, _("&Grid"));
 
-    SetMenuBar(menuBarM);
+    // in a tab the main window shows the menu bar while the tab has the focus
+    if (!embeddedM)
+        SetMenuBar(menuBarM);
 
     // logging is always enabled by default
     menuBarM->Check(Cmds::History_EnableLogging, true);
@@ -1133,8 +1237,12 @@ void ExecuteSqlFrame::do_layout()
 {
     // splitter is only control in panel_contents
     wxBoxSizer* sizerContents = new wxBoxSizer(wxVERTICAL);
+    if (embeddedM)
+        sizerContents->Add(toolBarM, 0, wxEXPAND);
     sizerContents->Add(panel_env_banner, 0, wxEXPAND);
     sizerContents->Add(splitter_window_1, 1, wxEXPAND);
+    if (embeddedM)
+        sizerContents->Add(statusbar_1, 0, wxEXPAND);
     panel_contents->SetSizer(sizerContents);
     sizerContents->Fit(this);
     sizerContents->SetSizeHints(this);
@@ -1148,22 +1256,37 @@ void ExecuteSqlFrame::updateEnvironmentBanner()
     if (databaseM->isProductionEnvironment())
     {
         label_env_banner->SetLabel(wxString::Format(_("[!] WARNING: PRODUCTION DATABASE (%s) - EXECUTE WITH CAUTION"), databaseM->getName_().c_str()));
-        panel_env_banner->SetBackgroundColour(wxColour(215, 45, 45));
-        panel_env_banner->Refresh();
         panel_env_banner->Show();
     }
     else if (databaseM->isStagingEnvironment())
     {
         label_env_banner->SetLabel(wxString::Format(_("[STAGING] Database: %s"), databaseM->getName_().c_str()));
-        panel_env_banner->SetBackgroundColour(wxColour(230, 140, 0));
-        panel_env_banner->Refresh();
         panel_env_banner->Show();
     }
     else
     {
         panel_env_banner->Hide();
     }
+    if (panel_env_banner->IsShown())
+    {
+        const wxString profile = databaseM->getEnvironmentProfile();
+        panel_env_banner->SetBackgroundColour(getEnvironmentColour(profile));
+        label_env_banner->SetForegroundColour(getEnvironmentTextColour(profile));
+        panel_env_banner->Refresh();
+    }
     panel_contents->Layout();
+    updateTabEnvironment();
+}
+
+void ExecuteSqlFrame::updateTabEnvironment()
+{
+    SqlEditorHost* host = SqlEditorHost::get();
+    if (!embeddedShownM || !databaseM || !host)
+        return;
+    host->setSqlEditorEnvironment(panel_contents,
+        databaseM->getEnvironmentProfile());
+    // the label and the tooltip of the tab name the database
+    updateFrameTitle();
 }
 
 bool ExecuteSqlFrame::doCanClose()
@@ -1234,10 +1357,20 @@ void ExecuteSqlFrame::doBeforeDestroy()
         executionWorkerM.join();
     }
     // prevent editor from updating the invalid dataset
-    if (grid_data->IsCellEditControlEnabled())
+    if (grid_data && grid_data->IsCellEditControlEnabled())
         grid_data->EnableCellEditControl(false);
-    // make sure that further calls to update() will not call Close() again
+
+    // make sure that further calls to update() and subjectRemoved() will not
+    // call Close() again: detaching calls subjectRemoved() for the database
+    Database* database = databaseM;
     databaseM = 0;
+
+    // unregister from all observed subjects before saving settings
+    if (database)
+        database->detachObserver(this);
+    config().detachObserver(this);
+    stylerManager().detachObserver(this);
+
     databasePtrM.reset();
 }
 
@@ -1301,6 +1434,8 @@ BEGIN_EVENT_TABLE(ExecuteSqlFrame, wxFrame)
     EVT_MENU(Cmds::View_SplitView, ExecuteSqlFrame::OnMenuSplitView)
     EVT_UPDATE_UI(Cmds::View_SplitView, ExecuteSqlFrame::OnMenuUpdateSplitView)
     EVT_MENU(Cmds::View_Wrap_long_lines, ExecuteSqlFrame::OnMenuToggleWrap)
+    EVT_MENU(Cmds::View_MoveToWindow, ExecuteSqlFrame::OnMenuMoveToWindow)
+    EVT_MENU(Cmds::Menu_ResetWindowLayout, ExecuteSqlFrame::OnMenuResetWindowLayout)
 
     EVT_MENU(Cmds::Find_Selected_Object,   ExecuteSqlFrame::OnMenuFindSelectedObject)
 
@@ -1334,8 +1469,10 @@ BEGIN_EVENT_TABLE(ExecuteSqlFrame, wxFrame)
     EVT_UPDATE_UI(Cmds::Query_BatchImport,         ExecuteSqlFrame::OnMenuUpdateWhenExecutePossible)
     EVT_MENU(Cmds::Query_Commit,              ExecuteSqlFrame::OnMenuCommit)
     EVT_MENU(Cmds::Query_Rollback,            ExecuteSqlFrame::OnMenuRollback)
+    EVT_MENU(Cmds::Query_Reconnect,           ExecuteSqlFrame::OnMenuReconnect)
     EVT_UPDATE_UI(Cmds::Query_Commit,         ExecuteSqlFrame::OnMenuUpdateWhenInTransaction)
     EVT_UPDATE_UI(Cmds::Query_Rollback,       ExecuteSqlFrame::OnMenuUpdateWhenInTransaction)
+    EVT_UPDATE_UI(Cmds::Query_Reconnect,      ExecuteSqlFrame::OnMenuUpdateReconnect)
     EVT_MENU_RANGE(Cmds::Query_TransactionConcurrency,      Cmds::Query_TransactionConsistency, ExecuteSqlFrame::OnMenuTransactionIsolationLevel)
     EVT_UPDATE_UI_RANGE(Cmds::Query_TransactionConcurrency, Cmds::Query_TransactionConsistency, ExecuteSqlFrame::OnMenuUpdateTransactionIsolationLevel)
     EVT_MENU(Cmds::Query_TransactionLockResolution,         ExecuteSqlFrame::OnMenuTransactionLockResolution)
@@ -1648,14 +1785,14 @@ void ExecuteSqlFrame::autoCompleteColumns(int pos, int len)
     if (columns.IsEmpty())
         return;
     if (HasWord(styled_text_ctrl_sql->GetTextRange(pos, pos+len), columns))
-        styled_text_ctrl_sql->AutoCompShow(len, columns);
+        styled_text_ctrl_sql->showCompletionList(len, columns);
 }
 
 void ExecuteSqlFrame::autoComplete(bool force)
 {
     if (isExecutingM || inParseStatementsM)
         return;
-    if (styled_text_ctrl_sql->AutoCompActive())
+    if (styled_text_ctrl_sql->isCompletionListActive())
         return;
 
     int autoCompleteChars = 1;
@@ -1705,7 +1842,7 @@ void ExecuteSqlFrame::autoComplete(bool force)
         // GTK version crashes if nothing matches, so this check must be made for GTK
         // For MSW, it doesn't crash but it flashes on the screen (also not very nice)
         if (HasWord(styled_text_ctrl_sql->GetTextRange(start, pos), combinedList))
-            styled_text_ctrl_sql->AutoCompShow(pos-start, combinedList);
+            styled_text_ctrl_sql->showCompletionList(pos-start, combinedList);
     }
 }
 
@@ -1740,7 +1877,7 @@ void ExecuteSqlFrame::OnKeyDown(wxKeyEvent& event)
 
     if (wxWindow::FindFocus() == styled_text_ctrl_sql)
     {
-        if (!styled_text_ctrl_sql->AutoCompActive())
+        if (!styled_text_ctrl_sql->isCompletionListActive())
         {
             enum { acSpace=0, acTab };
             int acc = acSpace;
@@ -1769,7 +1906,7 @@ void ExecuteSqlFrame::OnKeyDown(wxKeyEvent& event)
         else if (key == WXK_RETURN)
         {
             if (!config().get("AutoCompleteWithEnter", true))
-                styled_text_ctrl_sql->AutoCompCancel();
+                styled_text_ctrl_sql->cancelCompletionList();
         }
     }
     event.Skip();
@@ -2849,12 +2986,9 @@ wxArrayInt getSelectedGridRows(DataGrid* grid)
 
 void ExecuteSqlFrame::OnMenuGridDeleteRow(wxCommandEvent& WXUNUSED(event))
 {
-    if (!grid_data->getDataGridTable() || !grid_data->GetNumberRows())
+    DataGridTable* dgt = grid_data->getDataGridTable();
+    if (!dgt || !grid_data->GetNumberRows())
         return;
-
-    // M.B. when this is enabled the grid behaves strange on GTK2 (wx2.8.6)
-    // when deleting multiple items. I didn't test other platforms
-    // grid_data->BeginBatch();
 
     wxArrayInt rows(getSelectedGridRows(grid_data));
     size_t count = rows.GetCount();
@@ -2868,18 +3002,19 @@ void ExecuteSqlFrame::OnMenuGridDeleteRow(wxCommandEvent& WXUNUSED(event))
             return;
     }
 
-    // Since we are not really removing the rows (only changing the color)
-    // we can go from first to last. If we decide to revert to old code
-    // we should go from last to first.
-    for (size_t i = 0; i < rows.GetCount(); i++)
-    {
-        if (grid_data->DeleteRows(rows[i], 1))
-            grid_data->DeselectRow(rows[i]);
-        else
-            break;
-    }
+    if (grid_data->IsCellEditControlEnabled())
+        grid_data->DisableCellEditControl();
 
-    // grid_data->EndBatch();   // see comment for BeginBatch above
+    // The rows are not really removed from the grid (only the color changes).
+    // If deleting fails, keep the remaining rows selected.
+    size_t removed = dgt->removeViewRows(rows);
+    if (removed == count)
+        grid_data->ClearSelection();
+    else
+    {
+        for (size_t i = 0; i < removed; i++)
+            grid_data->DeselectRow(rows[i]);
+    }
 }
 
 void ExecuteSqlFrame::OnMenuGridSetFieldToNULL(wxCommandEvent& WXUNUSED(event))
@@ -4303,8 +4438,8 @@ bool ExecuteSqlFrame::execute(wxString sql, const wxString& terminator,
             executionRunStartedM = false;
         return false;
     }
-    if (styled_text_ctrl_sql->AutoCompActive())
-        styled_text_ctrl_sql->AutoCompCancel();    // remove the list if needed
+    if (styled_text_ctrl_sql->isCompletionListActive())
+        styled_text_ctrl_sql->cancelCompletionList();    // remove the list if needed
     int statsPageIdx = notebook_1->FindPage(notebook_pane_1);
     if (statsPageIdx != wxNOT_FOUND)
         notebook_1->SetSelection(statsPageIdx);
@@ -5055,6 +5190,13 @@ bool ExecuteSqlFrame::commitTransaction()
     {
         splitScreen();
         log(wxString(e.what(), *databaseM->getCharsetConverter()), ttError);
+        if (!isTransactionStarted())
+        {
+            statementM = nullptr;
+            transactionM = nullptr;
+            executedStatementsM.clear();
+            inTransaction(false);
+        }
         return false;
     }
 
@@ -5076,6 +5218,22 @@ void ExecuteSqlFrame::OnMenuRollback(wxCommandEvent& WXUNUSED(event))
     bool closeIt = closeWhenTransactionDoneM;
     if (rollbackTransaction() && !closeIt)
         setViewMode(false, vmEditor);
+}
+
+void ExecuteSqlFrame::OnMenuReconnect(wxCommandEvent& WXUNUSED(event))
+{
+    if (isExecutingM || inParseStatementsM || !databaseM)
+        return;
+    if (reconnectDatabase(databaseM, this))
+    {
+        updateSecurityStatus();
+        log(_("Database connection re-established."));
+    }
+}
+
+void ExecuteSqlFrame::OnMenuUpdateReconnect(wxUpdateUIEvent& event)
+{
+    event.Enable(!isExecutingM && !inParseStatementsM && databaseM != nullptr);
 }
 
 bool ExecuteSqlFrame::rollbackTransaction()
@@ -5453,26 +5611,58 @@ void ExecuteSqlFrame::OnSplitterUnsplit(wxSplitterEvent& WXUNUSED(event))
     }
 }
 
-void ExecuteSqlFrame::update(Subject*)
+void ExecuteSqlFrame::update(Subject* subject)
 {
     if (databaseM && !databaseM->isConnected())
     {
         Close();
         return;
     }
-    updateConnectionStatus();
-    updateEnvironmentBanner();
-    populateConnectionSwitcher();
-    updateStatsHistoryTabVisibility();
-    updateProfilerTabVisibility();
-    setupStyles();
+
+    bool fromDatabase = subject == databaseM;
+    bool fromConfig = subject == &config();
+    bool fromStylerManager = subject == &stylerManager();
+    bool doItAnyway = !fromDatabase && !fromConfig && !fromStylerManager;
+
+    if (fromDatabase && (transactionM != nullptr || statementM != nullptr)
+        && !isTransactionStarted())
+    {
+        // When Database::reconnect() establishes a new attachment, any
+        // transaction or open cursor from the old attachment generation is no
+        // longer active. Detach stale handles while keeping unsaved SQL text
+        // and already-fetched grid rows intact (issue #862).
+        closeBlobEditor(false);
+        if (grid_data && grid_data->getDataGridTable())
+            grid_data->getDataGridTable()->setStatement(nullptr);
+        statementM = nullptr;
+        transactionM = nullptr;
+        executedStatementsM.clear();
+        inTransaction(false);
+    }
+
+    if (fromDatabase || doItAnyway)
+        updateConnectionStatus();
+    if (fromDatabase || fromConfig || doItAnyway)
+    {
+        updateEnvironmentBanner();
+        populateConnectionSwitcher();
+        updateStatsHistoryTabVisibility();
+        updateProfilerTabVisibility();
+    }
+    if (fromStylerManager || doItAnyway)
+        setupStyles();
 }
 
 //! closes window if database is removed (unregistered)
 void ExecuteSqlFrame::subjectRemoved(Subject* subject)
 {
     if (subject == databaseM)
+    {
+        // databasePtrM keeps the database until the frame is destroyed, it
+        // must not be deleted while it notifies its observers
+        databaseM = nullptr;
         Close();
+    }
 }
 
 static int CaseUnsensitiveCompare(const wxString& one, const wxString& two)
@@ -5597,6 +5787,140 @@ const wxString ExecuteSqlFrame::getName() const
     return "ExecuteSqlFrame";
 }
 
+const wxString ExecuteSqlFrame::getStorageName() const
+{
+    // the hidden frame of a tab has no position and size worth keeping
+    return embeddedM ? wxString() : getName();
+}
+
+void ExecuteSqlFrame::SetTitle(const wxString& title)
+{
+    BaseFrame::SetTitle(title);
+    if (!embeddedShownM)
+        return;
+    SqlEditorHost* host = SqlEditorHost::get();
+    if (!host)
+        return;
+
+    wxString label(title);
+    if (label.length() > 40)
+        label = label.Left(37) + "...";
+    wxString tooltip(title);
+    if (databaseM)
+    {
+        label = databaseM->getName_() + ": " + label;
+        tooltip = databaseM->getName_() + ": " + tooltip;
+        if (config().get("ShowEnvironmentInTabs", true))
+        {
+            tooltip = addEnvironmentToToolTip(
+                databaseM->getEnvironmentProfile(), tooltip);
+        }
+    }
+    host->setSqlEditorTitle(panel_contents, label, tooltip);
+}
+
+void ExecuteSqlFrame::Raise()
+{
+    if (embeddedShownM)
+    {
+        if (SqlEditorHost* host = SqlEditorHost::get())
+        {
+            host->selectSqlEditor(panel_contents);
+            wxTheApp->GetTopWindow()->Raise();
+            return;
+        }
+    }
+    BaseFrame::Raise();
+}
+
+void ExecuteSqlFrame::activateEmbedded()
+{
+    // check for changes of the file by other programs, as on activation
+    wxActivateEvent event(wxEVT_ACTIVATE, true, GetId());
+    event.SetEventObject(this);
+    GetEventHandler()->ProcessEventLocally(event);
+}
+
+void ExecuteSqlFrame::OnMenuMoveToWindow(wxCommandEvent& WXUNUSED(event))
+{
+    // not while the menu of the menu bar that moves is still handled
+    wxWeakRef<ExecuteSqlFrame> self(this);
+    CallAfter([self]()
+        {
+            if (!self || self->isDestroyed())
+                return;
+            if (self->embeddedM)
+                self->moveToSeparateWindow();
+            else
+                self->moveToMainWindow();
+        });
+}
+
+void ExecuteSqlFrame::OnMenuResetWindowLayout(wxCommandEvent& WXUNUSED(event))
+{
+    if (SqlEditorHost* host = SqlEditorHost::get())
+        host->resetWindowLayout();
+}
+
+void ExecuteSqlFrame::moveToSeparateWindow()
+{
+    SqlEditorHost* host = SqlEditorHost::get();
+    if (!embeddedShownM || !host)
+        return;
+    // zoom and sash position are read again when the window is shown
+    doWriteConfigSettings(getName());
+    host->removeSqlEditor(this, panel_contents);
+    panel_contents->Reparent(this);
+    // the notebook hides a page that it removes
+    panel_contents->Show();
+    embeddedShownM = false;
+    embeddedM = false;
+    SetMenuBar(menuBarM);
+    menuBarM->SetLabel(Cmds::View_MoveToWindow, _("Move to &main window"));
+    Show();
+    SendSizeEvent();
+    updateFrameTitle();
+    Raise();
+    styled_text_ctrl_sql->SetFocus();
+}
+
+void ExecuteSqlFrame::moveToMainWindow()
+{
+    if (embeddedM || !canMoveToTabM || !SqlEditorHost::get())
+        return;
+    // position and size of the window, zoom and sash position
+    writeConfigSettings();
+    Hide();
+    // the main window shows the menu bar while the tab has the focus
+    SetMenuBar(nullptr);
+    menuBarM->SetLabel(Cmds::View_MoveToWindow, _("Move to separate &window"));
+    embeddedM = true;
+    Show();
+    styled_text_ctrl_sql->SetFocus();
+}
+
+bool ExecuteSqlFrame::Destroy()
+{
+    if (embeddedShownM)
+    {
+        // zoom and sash position, as getStorageName() is empty
+        doWriteConfigSettings(getName());
+        if (SqlEditorHost* host = SqlEditorHost::get())
+            host->removeSqlEditor(this, panel_contents);
+        if (panel_contents->GetParent() != this)
+            panel_contents->Reparent(this);
+        embeddedShownM = false;
+    }
+    return BaseFrame::Destroy();
+}
+
+ExecuteSqlFrame::~ExecuteSqlFrame()
+{
+    // the menu bar of a tab belongs to no frame while the tree has the focus
+    if (embeddedM && menuBarM && !menuBarM->GetFrame())
+        delete menuBarM;
+}
+
 void ExecuteSqlFrame::doReadConfigSettings(const wxString& prefix)
 {
     BaseFrame::doReadConfigSettings(prefix);
@@ -5656,12 +5980,51 @@ void ExecuteSqlFrame::highlightOccurrences(const wxString& word)
 
 bool ExecuteSqlFrame::Show(bool show)
 {
+    if (embeddedM)
+    {
+        SqlEditorHost* host = SqlEditorHost::get();
+        if (!show || !host)
+            return false;
+        if (!embeddedShownM)
+        {
+            embeddedShownM = true;
+            // zoom and sash position, but not the size of the hidden frame
+            doReadConfigSettings(getName());
+            host->addSqlEditor(this, panel_contents);
+            updateTabEnvironment();
+        }
+        host->selectSqlEditor(panel_contents);
+        focusSqlEditorLater();
+        return true;
+    }
+
     bool retval = BaseFrame::Show(show);
     // bug reported 2008-08-19 by Valdir Marcos: status bar position wrong
     // when ExecuteSqlFrame is created in maximized state
     if (IsMaximized())
         SendSizeEvent();
+    if (show)
+        focusSqlEditorLater();
     return retval;
+}
+
+void ExecuteSqlFrame::focusSqlEditorLater()
+{
+    // A new editor gets the keyboard, not the tree or the editor that opened
+    // it (#883). Do it later: the command that showed the editor, like a
+    // double click in the tree, can still move the focus after it.
+    wxWeakRef<ExecuteSqlFrame> self(this);
+    CallAfter([self]()
+        {
+            if (!self || self->isDestroyed())
+                return;
+            // keep it where it is in the editor, like the grid of
+            // statements that were executed right away
+            wxWindow* focus = FindFocus();
+            if (focus && self->panel_contents->IsDescendant(focus))
+                return;
+            self->styled_text_ctrl_sql->SetFocus();
+        });
 }
 
 void ExecuteSqlFrame::setViewMode(ViewMode mode)

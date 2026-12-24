@@ -81,7 +81,7 @@ bool testConfdef()
         "OnTreeActivate is a radiobox");
     ok = check(getChildText(setting, "default")
         == wxString::Format("%d", defaultTreeActivateSetting),
-        "default value in confdef matches defaultTreeActivateSetting (3)") && ok;
+        "default value in confdef matches defaultTreeActivateSetting (0)") && ok;
 
     std::vector<wxString> options;
     for (const wxXmlNode* n = setting->GetChildren(); n; n = n->GetNext())
@@ -111,20 +111,24 @@ bool testOutcomes()
     bool ok = true;
     const NodeType relations[] = { ntTable, ntSysTable, ntGTT, ntView };
 
-    // Default (3: taSelectFromOrShowProperties): relations browse data,
+    // Default (0: taShowProperties): the Properties page, as before #836
+    ok = check(defaultTreeActivateSetting == taShowProperties,
+        "default is to open the Properties page") && ok;
+
+    // Option 3 (taSelectFromOrShowProperties): relations browse data,
     // procedures & SQL functions fall back to Properties.
     for (NodeType rel : relations)
     {
-        ok = check(resolveTreeActivateOutcome(rel, defaultTreeActivateSetting)
+        ok = check(resolveTreeActivateOutcome(rel, taSelectFromOrShowProperties)
             == TreeActivateOutcome::BrowseData,
-            "default (3) browses data for relation node") && ok;
+            "option 3 browses data for relation node") && ok;
     }
-    ok = check(resolveTreeActivateOutcome(ntProcedure, defaultTreeActivateSetting)
+    ok = check(resolveTreeActivateOutcome(ntProcedure, taSelectFromOrShowProperties)
         == TreeActivateOutcome::FallbackToNodeType,
-        "default (3) falls back to Properties for procedure") && ok;
-    ok = check(resolveTreeActivateOutcome(ntFunctionSQL, defaultTreeActivateSetting)
+        "option 3 falls back to Properties for procedure") && ok;
+    ok = check(resolveTreeActivateOutcome(ntFunctionSQL, taSelectFromOrShowProperties)
         == TreeActivateOutcome::FallbackToNodeType,
-        "default (3) falls back to Properties for SQL function") && ok;
+        "option 3 falls back to Properties for SQL function") && ok;
 
     // Option 0 (taShowProperties): everything falls back to Properties.
     for (NodeType rel : relations)

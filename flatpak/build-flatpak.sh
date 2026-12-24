@@ -4,8 +4,9 @@ set -e
 # This script builds the FlameRobin Flatpak locally.
 # It requires flatpak and flatpak-builder to be installed.
 
-# Install the freedesktop runtime and sdk if not already present
-flatpak install -y flathub org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08
+# Install the runtime and SDK of org.flamerobin.FlameRobin.yml if not already
+# present. Keep the branch the same as runtime-version there.
+flatpak install -y flathub org.gnome.Platform//51 org.gnome.Sdk//51
 
 # Build the flatpak
 flatpak-builder --force-clean --user --install build-dir org.flamerobin.FlameRobin.yml

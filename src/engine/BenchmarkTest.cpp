@@ -4382,9 +4382,11 @@ void testResults()
 
     // comparisons hold copies
     const BenchmarkPair pair = orderBenchmarkPair(*results.find(second), *results.find(first));
+    const int olderId = pair.older->id;
+    // this invalidates the pointers of pair
     const int compared = results.addComparison(*pair.older, *pair.newer);
     const BenchmarkResultEntry* c = results.find(compared);
-    check(pair.older->id == first && c && c->kind == K::Comparison
+    check(olderId == first && c && c->kind == K::Comparison
         && getBenchmarkResultLabel(*c) == "1 vs 2" && c->comparison->older.date
             == "2026-10-14 09:55:12" && c->comparison->newer.date == "2026-10-14 10:31:00"
         && getBenchmarkResultHeader(*c) == "Comparison 1 vs 2 - result 1 is the reference"

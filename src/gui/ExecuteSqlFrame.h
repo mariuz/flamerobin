@@ -54,9 +54,14 @@ class Database;
 class DataGrid;
 class ExecuteSqlFrame;
 
+class CompletionPopup;
+
 class SqlEditor: public SearchableEditor
 {
 private:
+    // created when it is used for the first time, owned by this window
+    CompletionPopup* completionPopupM;
+
     void setup();
 public:
     SqlEditor(wxWindow *parent, wxWindowID id);
@@ -69,6 +74,12 @@ public:
     void setupStyles();
 
     bool hasSelection();
+
+    // shows the completion list, words are separated by spaces and the first
+    // lenEntered characters of the word are already in the text
+    void showCompletionList(int lenEntered, const wxString& words);
+    bool isCompletionListActive();
+    void cancelCompletionList();
 
     void OnContextMenu(wxContextMenuEvent& event);
     void OnKeyDown(wxKeyEvent& event);
@@ -91,9 +102,34 @@ public:
     void executeAllStatements(bool autoExecute = false);
 
     virtual bool Show(bool show = TRUE);
+    virtual void SetTitle(const wxString& title) override;
+    virtual void Raise() override;
+    virtual bool Destroy() override;
+    virtual ~ExecuteSqlFrame();
 
     Database* getDatabase() const;
+
+    // SQL editor as a tab of the main window (discussion #841)
+    bool isEmbedded() const { return embeddedM; }
+    wxMenuBar* getEmbeddedMenuBar() const { return embeddedM ? menuBarM : nullptr; }
+    // Called by the main window when the tab is selected
+    void activateEmbedded();
+    // An editor that was opened as a tab can move to its own window and
+    // back; the toolbar and the status bar are part of its contents
+    void moveToSeparateWindow();
+    void moveToMainWindow();
+    // The editor whose tab contains the window, or nullptr
+    static ExecuteSqlFrame* fromWindow(wxWindow* window);
 private:
+    // Give the keyboard to the SQL editor once the window or tab is shown
+    void focusSqlEditorLater();
+
+    bool embeddedM = false;
+    bool embeddedShownM = false;
+    bool canMoveToTabM = false;
+    void OnMenuMoveToWindow(wxCommandEvent& event);
+    void OnMenuResetWindowLayout(wxCommandEvent& event);
+
     void setupStyles();
 
     virtual bool doCanClose();
@@ -286,6 +322,8 @@ private:
 
     void OnMenuCommit(wxCommandEvent& event);
     void OnMenuRollback(wxCommandEvent& event);
+    void OnMenuReconnect(wxCommandEvent& event);
+    void OnMenuUpdateReconnect(wxUpdateUIEvent& event);
     void OnMenuUpdateWhenInTransaction(wxUpdateUIEvent& event);
     void OnMenuUpdateWhenExecutePossible(wxUpdateUIEvent& event);
     void OnMenuTransactionIsolationLevel(wxCommandEvent& event);
@@ -360,6 +398,7 @@ protected:
     wxPanel* panel_env_banner;
     wxStaticText* label_env_banner;
     void updateEnvironmentBanner();
+    void updateTabEnvironment();
     void setStatusBarWidths();
     void updateConnectionStatus();
     void updateSecurityStatus();
@@ -400,6 +439,7 @@ protected:
     wxToolBar* toolBarM;
 
     virtual const wxString getName() const;
+    virtual const wxString getStorageName() const;
     virtual void doReadConfigSettings(const wxString& prefix);
     virtual void doWriteConfigSettings(const wxString& prefix) const;
     virtual const wxRect getDefaultRect() const;

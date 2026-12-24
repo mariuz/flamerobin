@@ -35,6 +35,7 @@
 #include <wx/filedlg.h>
 #include <wx/platform.h>
 #include <wx/tipwin.h>
+#include <wx/weakref.h>
 #include <wx/wupdlock.h>
 
 #include <list>
@@ -44,10 +45,13 @@
 #include "core/FRError.h"
 #include "core/URIProcessor.h"
 #include "engine/MetadataLoader.h"
+#include "gui/EmbeddedContents.h"
+#include "gui/EnvironmentMarker.h"
 #include "gui/GUIURIHandlerHelper.h"
 #include "gui/HtmlTemplateProcessor.h"
 #include "gui/MetadataItemPropertiesFrame.h"
 #include "gui/ProgressDialog.h"
+#include "gui/PropertiesPaneHost.h"
 #include "metadata/column.h"
 #include "metadata/database.h"
 #include "metadata/parameter.h"
@@ -63,6 +67,8 @@ private:
         ptTableIndices, ptDDL, ptPrivileges } pageTypeM;
 
     MetadataItem* objectM;
+    // the database of objectM, observed for changes of its environment
+    Database* databaseM = nullptr;
     bool htmlReloadRequestedM;
     PrintableHtmlWindow* html_window;
 
@@ -80,6 +86,7 @@ public:
 
     MetadataItem* getObservedObject() const;
     MetadataItemPropertiesFrame* getParentFrame();
+    void updateTabEnvironment();
 
     void setPage(const wxString& type);
     void refresh();
@@ -134,6 +141,13 @@ MetadataItemPropertiesPanel::MetadataItemPropertiesPanel(
     // request initial rendering
     requestLoadPage(true);
     objectM->attachObserver(this, true);
+
+    if (DatabasePtr db = object->getDatabase())
+    {
+        databaseM = db.get();
+        // does nothing if the database is the object itself
+        databaseM->attachObserver(this, false);
+    }
 }
 
 MetadataItemPropertiesPanel::~MetadataItemPropertiesPanel()
@@ -239,6 +253,8 @@ void MetadataItemPropertiesPanel::loadPage()
 //! closes window if observed object gets removed (disconnecting, dropping, etc)
 void MetadataItemPropertiesPanel::subjectRemoved(Subject* subject)
 {
+    if (subject == databaseM)
+        databaseM = nullptr;
     // main observed object is getting destroyed
     if (subject == objectM)
     {
@@ -257,8 +273,22 @@ MetadataItemPropertiesFrame* MetadataItemPropertiesPanel::getParentFrame()
         {
             return f;
         }
+        // in a pane of the main window the frame is no parent any more
+        if (EmbeddedContents* contents = dynamic_cast<EmbeddedContents*>(w))
+        {
+            return dynamic_cast<MetadataItemPropertiesFrame*>(
+                contents->getOwnerFrame());
+        }
     }
     return 0;
+}
+
+void MetadataItemPropertiesPanel::updateTabEnvironment()
+{
+    if (!databaseM)
+        return;
+    if (MetadataItemPropertiesFrame* pf = getParentFrame())
+        pf->setTabEnvironment(this, databaseM->getEnvironmentProfile());
 }
 
 void MetadataItemPropertiesPanel::setPage(const wxString& type)
@@ -282,8 +312,18 @@ void MetadataItemPropertiesPanel::setPage(const wxString& type)
 }
 
 //! recreate html page if something changes
-void MetadataItemPropertiesPanel::update(Subject*)
+void MetadataItemPropertiesPanel::update(Subject* subject)
 {
+    if (!objectM)
+        return;
+    if (databaseM && subject == databaseM)
+    {
+        updateTabEnvironment();
+        // the page only depends on its own object
+        if (objectM != databaseM)
+            return;
+    }
+
     Database* db = dynamic_cast<Database*>(objectM);
     if (db && !db->isConnected())
     {
@@ -450,6 +490,7 @@ MetadataItemPropertiesFrame::MetadataItemPropertiesFrame(wxWindow* parent,
         MetadataItem* object)
     : BaseFrame(parent, wxID_ANY, wxEmptyString)
 {
+    embeddedM = PropertiesPaneHost::get() != nullptr;
     // we need to store this right now, since we might lose the object later
     setStorageName(object);
 
@@ -461,7 +502,7 @@ MetadataItemPropertiesFrame::MetadataItemPropertiesFrame(wxWindow* parent,
     else
         sb->SetStatusText(object->getName_());
 
-    if (db && config().get("linksOpenInTabs", true))
+    if (db && (embeddedM || config().get("linksOpenInTabs", true)))
     {
         SetIcon(wxArtProvider::GetIcon(ART_DatabaseConnected,
             wxART_FRAME_ICON));
@@ -472,14 +513,21 @@ MetadataItemPropertiesFrame::MetadataItemPropertiesFrame(wxWindow* parent,
         SetIcon(getMetadataItemIcon(object->getType()));
     }
 
-    notebookM = new wxAuiNotebook(this, wxID_ANY, wxDefaultPosition,
+    contentsM = new EmbeddedContents(this);
+    notebookM = new wxAuiNotebook(contentsM, wxID_ANY, wxDefaultPosition,
         wxDefaultSize, wxAUI_NB_DEFAULT_STYLE | wxAUI_NB_WINDOWLIST_BUTTON
         | wxAUI_NB_TAB_EXTERNAL_MOVE | wxNO_BORDER);
+    wxBoxSizer* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(notebookM, 1, wxEXPAND);
+    contentsM->SetSizer(sizer);
 
-    auiManagerM.SetManagedWindow(this);
-    auiManagerM.AddPane(notebookM,
-        wxAuiPaneInfo().CenterPane().PaneBorder(false));
-    auiManagerM.Update();
+    if (!embeddedM)
+    {
+        auiManagerM.SetManagedWindow(this);
+        auiManagerM.AddPane(contentsM,
+            wxAuiPaneInfo().CenterPane().PaneBorder(false));
+        auiManagerM.Update();
+    }
 
     wxAcceleratorEntry entries[4];
     entries[0].Set(wxACCEL_CMD, (int) 'W', wxID_CLOSE_FRAME);
@@ -487,7 +535,11 @@ MetadataItemPropertiesFrame::MetadataItemPropertiesFrame(wxWindow* parent,
     entries[2].Set(wxACCEL_CTRL, WXK_F4, wxID_CLOSE_FRAME);
     entries[3].Set(wxACCEL_NORMAL, WXK_F5, wxID_REFRESH);
     wxAcceleratorTable acct(4, entries);
-    SetAcceleratorTable(acct);
+    // in a pane the contents get the keys, and send the commands here
+    if (embeddedM)
+        contentsM->SetAcceleratorTable(acct);
+    else
+        SetAcceleratorTable(acct);
 
     Connect(wxEVT_COMMAND_AUINOTEBOOK_PAGE_CLOSE, wxAuiNotebookEventHandler(
         MetadataItemPropertiesFrame::OnNotebookPageClose), NULL, this);
@@ -505,7 +557,62 @@ MetadataItemPropertiesFrame::MetadataItemPropertiesFrame(wxWindow* parent,
 
 MetadataItemPropertiesFrame::~MetadataItemPropertiesFrame()
 {
-    auiManagerM.UnInit();
+    if (!embeddedM)
+        auiManagerM.UnInit();
+}
+
+bool MetadataItemPropertiesFrame::Show(bool show)
+{
+    if (!embeddedM)
+        return BaseFrame::Show(show);
+
+    PropertiesPaneHost* host = PropertiesPaneHost::get();
+    if (!show || !host)
+        return false;
+    if (!embeddedShownM)
+    {
+        embeddedShownM = true;
+        host->addPropertiesPane(contentsM, GetTitle());
+    }
+    else
+        host->showPropertiesPane(contentsM);
+    return true;
+}
+
+void MetadataItemPropertiesFrame::SetTitle(const wxString& title)
+{
+    BaseFrame::SetTitle(title);
+    if (embeddedShownM)
+    {
+        if (PropertiesPaneHost* host = PropertiesPaneHost::get())
+            host->setPropertiesPaneCaption(contentsM, title);
+    }
+}
+
+void MetadataItemPropertiesFrame::Raise()
+{
+    if (embeddedShownM)
+    {
+        if (PropertiesPaneHost* host = PropertiesPaneHost::get())
+        {
+            host->showPropertiesPane(contentsM);
+            return;
+        }
+    }
+    BaseFrame::Raise();
+}
+
+bool MetadataItemPropertiesFrame::Destroy()
+{
+    if (embeddedShownM)
+    {
+        if (PropertiesPaneHost* host = PropertiesPaneHost::get())
+            host->removePropertiesPane(contentsM);
+        if (contentsM->GetParent() != this)
+            contentsM->Reparent(this);
+        embeddedShownM = false;
+    }
+    return BaseFrame::Destroy();
 }
 
 /*static*/ MetadataItemPropertiesPanel*
@@ -570,7 +677,8 @@ MetadataItemPropertiesFrame::showPropertyPage(MetadataItem* object)
         }
     }
 
-    if (config().get("linksOpenInTabs", true))
+    // in panes, the pages of a database are tabs of one pane
+    if (config().get("linksOpenInTabs", true) || PropertiesPaneHost::get())
         return openNewPropertyPageInTab(object, 0);
     return openNewPropertyPageInFrame(object);
 }
@@ -587,6 +695,9 @@ const wxString MetadataItemPropertiesFrame::getName() const
 
 const wxString MetadataItemPropertiesFrame::getStorageName() const
 {
+    // the hidden frame of a pane has no position and size worth keeping
+    if (embeddedM)
+        return wxString();
     return storageNameM;
 }
 
@@ -638,6 +749,19 @@ void MetadataItemPropertiesFrame::setTabTitle(
     notebookM->SetPageText(pg, title);
 }
 
+void MetadataItemPropertiesFrame::setTabEnvironment(
+    MetadataItemPropertiesPanel* panel, const wxString& profile)
+{
+    int pg = notebookM->GetPageIndex(panel);
+    if (pg == wxNOT_FOUND)
+        return;
+    // the marker can be turned off in the preferences (#864)
+    const wxString shown(config().get("ShowEnvironmentInTabs", true)
+        ? profile : wxString());
+    notebookM->SetPageBitmap(pg, getEnvironmentTabIcon(shown));
+    notebookM->SetPageToolTip(pg, getEnvironmentName(shown));
+}
+
 void MetadataItemPropertiesFrame::showPanel(MetadataItemPropertiesPanel* panel,
     const wxString& title)
 {
@@ -646,7 +770,11 @@ void MetadataItemPropertiesFrame::showPanel(MetadataItemPropertiesPanel* panel,
 
     int pg = notebookM->GetPageIndex(panel);
     if (pg == wxNOT_FOUND)
+    {
         notebookM->AddPage(panel, title, true);
+        if (panel)
+            panel->updateTabEnvironment();
+    }
     else
         notebookM->SetSelection(pg);
 
@@ -659,12 +787,27 @@ void MetadataItemPropertiesFrame::showPanel(MetadataItemPropertiesPanel* panel,
 
 // when last tab is closed, close the frame
 void MetadataItemPropertiesFrame::OnNotebookPageClose(
-    wxAuiNotebookEvent& WXUNUSED(event))
+    wxAuiNotebookEvent& event)
 {
     // seems that page count returns pages before event not after
     // probably because event can be Vetoed
     if (notebookM->GetPageCount() < 2)
+    {
+        if (embeddedM)
+        {
+            // closing removes the pane and reparents notebookM, not while
+            // notebookM still handles the click on the tab
+            event.Veto();
+            wxWeakRef<MetadataItemPropertiesFrame> self(this);
+            CallAfter([self]()
+                {
+                    if (self && !self->isDestroyed())
+                        self->Close();
+                });
+            return;
+        }
         Close();
+    }
 }
 
 // when last tab is closed, close the frame
