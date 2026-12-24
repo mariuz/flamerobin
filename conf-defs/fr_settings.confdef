@@ -230,6 +230,9 @@
             <option>
                 <caption>Select from relation or execute procedure</caption>
             </option>
+            <option>
+                <caption>Select from relation or open procedure Properties page</caption>
+            </option>
             <related /><!-- this moves the radiobox closer to the checkbox -->
         </setting>
         <setting type="checkbox">
