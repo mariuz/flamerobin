@@ -1564,6 +1564,7 @@ DBHTreeControl::DBHTreeControl(wxWindow* parent, const wxPoint& pos,
     imageSizeM = getTreeImageSize(this);
     SetImages(DBHTreeImages::get().getBundles(imageSizeM));
     Bind(wxEVT_DPI_CHANGED, &DBHTreeControl::OnDPIChanged, this);
+    Bind(wxEVT_SYS_COLOUR_CHANGED, &DBHTreeControl::OnSysColourChanged, this);
 
     defaultFontM = GetFont();
     DBHTreeConfigCache::get().attachObserver(this, true);
@@ -1576,6 +1577,32 @@ DBHTreeControl::~DBHTreeControl()
 
 //! wxTreeCtrl redraws the images for the new scale itself, but their logical
 //  size may have to change too
+void DBHTreeControl::OnSysColourChanged(wxSysColourChangedEvent& event)
+{
+    event.Skip();
+    // the new colours of the tree are known only after wxWidgets updated it
+    CallAfter([this]()
+        {
+            wxTreeItemId root = GetRootItem();
+            if (root.IsOk())
+                recolourDisabledItems(root, getDisabledTreeItemColour(this));
+        });
+}
+
+void DBHTreeControl::recolourDisabledItems(const wxTreeItemId& parent,
+    const wxColour& colour)
+{
+    // only disabled nodes have their own text colour
+    if (GetItemTextColour(parent).IsOk() && GetItemTextColour(parent) != colour)
+        SetItemTextColour(parent, colour);
+    wxTreeItemIdValue cookie;
+    for (wxTreeItemId id = GetFirstChild(parent, cookie); id.IsOk();
+        id = GetNextChild(parent, cookie))
+    {
+        recolourDisabledItems(id, colour);
+    }
+}
+
 void DBHTreeControl::OnDPIChanged(wxDPIChangedEvent& event)
 {
     const int imageSize = getTreeImageSize(this);

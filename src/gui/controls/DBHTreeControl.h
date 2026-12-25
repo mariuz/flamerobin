@@ -31,10 +31,23 @@
 
 class MetadataItem;
 
+// The text colour of disabled nodes, like inactive triggers and indexes:
+// halfway between the text and the background of the tree, so it follows
+// the theme, light or dark
+inline wxColour getDisabledTreeItemColour(const wxWindow* tree)
+{
+    const wxColour fg(tree->GetForegroundColour());
+    const wxColour bg(tree->GetBackgroundColour());
+    if (!fg.IsOk() || !bg.IsOk())
+        return wxColour(0x80, 0x80, 0x80);
+    return wxColour((fg.Red() + bg.Red()) / 2, (fg.Green() + bg.Green()) / 2,
+        (fg.Blue() + bg.Blue()) / 2);
+}
+
 inline void updateTreeItemTextColour(wxTreeCtrl* tree, const wxTreeItemId& id,
     bool enabled)
 {
-    const wxColour disabledColour(0x80, 0x80, 0x80);
+    const wxColour disabledColour(getDisabledTreeItemColour(tree));
     if (!enabled)
     {
         if (tree->GetItemTextColour(id) != disabledColour)
@@ -61,6 +74,10 @@ private:
     // size of the node images in logical pixels
     int imageSizeM;
     void OnDPIChanged(wxDPIChangedEvent& event);
+    // give disabled nodes the grey of the new theme
+    void OnSysColourChanged(wxSysColourChangedEvent& event);
+    void recolourDisabledItems(const wxTreeItemId& parent,
+        const wxColour& colour);
 
 protected:
     short m_spacing;    // fix wxWidgets bug (or lack of feature)
