@@ -31,6 +31,21 @@
 
 class MetadataItem;
 
+inline void updateTreeItemTextColour(wxTreeCtrl* tree, const wxTreeItemId& id,
+    bool enabled)
+{
+    const wxColour disabledColour(0x80, 0x80, 0x80);
+    if (!enabled)
+    {
+        if (tree->GetItemTextColour(id) != disabledColour)
+            tree->SetItemTextColour(id, disabledColour);
+    }
+    else if (tree->GetItemTextColour(id).IsOk())
+    {
+        tree->SetItemTextColour(id, wxNullColour);
+    }
+}
+
 class DBHTreeControl: public wxTreeCtrl, public Observer
 {
 private:
