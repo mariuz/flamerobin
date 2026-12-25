@@ -98,6 +98,7 @@ void DatabaseRegistrationDialog::createControls()
 
     label_environment = new wxStaticText(getControlsPanel(), -1, _("Environment:"));
     wxArrayString envChoices;
+    envChoices.Add(_("Not set"));
     envChoices.Add(_("Development (Green)"));
     envChoices.Add(_("Staging (Orange)"));
     envChoices.Add(_("Production (Red)"));
@@ -413,8 +414,10 @@ void DatabaseRegistrationDialog::setDatabase(DatabasePtr db)
     text_ctrl_keydata->SetValue(databaseM->getCryptKeyData());
 
     if (databaseM->isProductionEnvironment())
-        choice_environment->SetSelection(2);
+        choice_environment->SetSelection(3);
     else if (databaseM->isStagingEnvironment())
+        choice_environment->SetSelection(2);
+    else if (databaseM->isDevelopmentEnvironment())
         choice_environment->SetSelection(1);
     else
         choice_environment->SetSelection(0);
@@ -716,12 +719,14 @@ void DatabaseRegistrationDialog::OnOkButtonClick(wxCommandEvent& WXUNUSED(event)
         databaseM->setRole(text_ctrl_role->GetValue());
 
         int envSel = choice_environment->GetSelection();
-        if (envSel == 2)
+        if (envSel == 3)
             databaseM->setEnvironmentProfile("production");
-        else if (envSel == 1)
+        else if (envSel == 2)
             databaseM->setEnvironmentProfile("staging");
-        else
+        else if (envSel == 1)
             databaseM->setEnvironmentProfile("development");
+        else
+            databaseM->setEnvironmentProfile(wxEmptyString);
     }
 
     try

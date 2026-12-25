@@ -278,6 +278,8 @@ private:
     Database(const Database& rhs);
 
     void setDisconnected();
+    bool establishDALConnection(const wxString& password,
+        ProgressIndicator* indicator);
 
     void loadCollations();
 
@@ -357,6 +359,7 @@ public:
     void connect(const wxString& password, ProgressIndicator* indicator = 0);
     void disconnect();
     void reconnect();
+    void reconnect(const wxString& password, ProgressIndicator* indicator = 0);
     void prepareTemporaryCredentials();
     void resetCredentials();
     void drop();
@@ -431,8 +434,10 @@ public:
     void setEncryptedPassword(const wxString& value);
     void setRole(const wxString& value);
     void setCryptKeyData(const wxString& value);
+    // "development", "staging" or "production", empty if not set
     wxString getEnvironmentProfile() const;
     void setEnvironmentProfile(const wxString& profile);
+    bool isDevelopmentEnvironment() const;
     bool isProductionEnvironment() const;
     bool isStagingEnvironment() const;
     wxString getEnvironmentSuffix() const;

@@ -58,6 +58,9 @@ private:
     wxString fontDescM;
     // set custom font if description is valid
     void applyFont(const wxString& fontDesc);
+    // size of the node images in logical pixels
+    int imageSizeM;
+    void OnDPIChanged(wxDPIChangedEvent& event);
 
 protected:
     short m_spacing;    // fix wxWidgets bug (or lack of feature)

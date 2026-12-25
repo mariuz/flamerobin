@@ -19,7 +19,7 @@ jobs:
     permissions:
       contents: read
     container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-24.08
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51
       options: --privileged
 
     steps:
@@ -43,7 +43,7 @@ jobs:
         run: |
           flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo || true
           for i in {1..5}; do
-            flatpak install -y --noninteractive flathub org.gnome.Platform/x86_64/46 org.gnome.Sdk/x86_64/46 && break || sleep 10
+            flatpak install -y --noninteractive flathub org.gnome.Platform/x86_64/51 org.gnome.Sdk/x86_64/51 && break || sleep 10
           done
 
       - name: Build Flatpak

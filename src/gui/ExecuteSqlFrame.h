@@ -114,11 +114,21 @@ public:
     wxMenuBar* getEmbeddedMenuBar() const { return embeddedM ? menuBarM : nullptr; }
     // Called by the main window when the tab is selected
     void activateEmbedded();
+    // An editor that was opened as a tab can move to its own window and
+    // back; the toolbar and the status bar are part of its contents
+    void moveToSeparateWindow();
+    void moveToMainWindow();
     // The editor whose tab contains the window, or nullptr
     static ExecuteSqlFrame* fromWindow(wxWindow* window);
 private:
+    // Give the keyboard to the SQL editor once the window or tab is shown
+    void focusSqlEditorLater();
+
     bool embeddedM = false;
     bool embeddedShownM = false;
+    bool canMoveToTabM = false;
+    void OnMenuMoveToWindow(wxCommandEvent& event);
+    void OnMenuResetWindowLayout(wxCommandEvent& event);
 
     void setupStyles();
 
@@ -312,6 +322,8 @@ private:
 
     void OnMenuCommit(wxCommandEvent& event);
     void OnMenuRollback(wxCommandEvent& event);
+    void OnMenuReconnect(wxCommandEvent& event);
+    void OnMenuUpdateReconnect(wxUpdateUIEvent& event);
     void OnMenuUpdateWhenInTransaction(wxUpdateUIEvent& event);
     void OnMenuUpdateWhenExecutePossible(wxUpdateUIEvent& event);
     void OnMenuTransactionIsolationLevel(wxCommandEvent& event);
@@ -386,6 +398,7 @@ protected:
     wxPanel* panel_env_banner;
     wxStaticText* label_env_banner;
     void updateEnvironmentBanner();
+    void updateTabEnvironment();
     void setStatusBarWidths();
     void updateConnectionStatus();
     void updateSecurityStatus();

@@ -62,6 +62,7 @@ public:
     virtual void backup(const BackupConfig& config) override;
     virtual void restore(const RestoreConfig& config) override;
     virtual void maintain(const MaintenanceConfig& config) override;
+    virtual void sweep(const std::string& dbPath) override;
     virtual void setReplicaMode(const std::string& dbPath, int mode) override;
     virtual void setSweepInterval(const std::string& dbPath, int sweep) override;
     virtual void setPageBuffers(const std::string& dbPath, int buffers) override;

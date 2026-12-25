@@ -300,11 +300,13 @@
         table/view or procedure level. In case you choose to have columns and
         parameters displayed as tree nodes, you can also indicate whether you
         wish that a double click on a table/view or procedure node opens the
-        relevant property page or expands the subtree.</p></div><div class="section" lang="en"><div class="titlepage"><div><div><h4 class="title"><a name="d0e361"></a>When table, view or stored procedure is activated</h4></div></div></div><p>Here you choose what should happen when you double click on a
-        table, view or stored procedure node in the tree. Available options
-        include opening the property page, show columns as sub-nodes of the
-        selected node or select from the table, view or stored procedure to
-        see the data.</p></div><div class="section" lang="en"><div class="titlepage"><div><div><h4 class="title"><a name="frmanual-show-sys-tables"></a>Show system tables in tree</h4></div></div></div><p>The metadata for a Firebird database is stored in the database
+        relevant property page or expands the subtree.</p></div><div class="section" lang="en"><div class="titlepage"><div><div><h4 class="title"><a name="d0e361"></a>When table, view or stored procedure is activated</h4></div></div></div><p>Here you choose what should happen when you double click (or press
+        Enter) on a table (including global temporary and system tables), view,
+        stored procedure or SQL function node in the tree. By default, it opens
+        the Properties page. You can also choose to only load and expand the
+        columns or parameters in the tree, to select from relations and execute
+        procedures and functions, or to select from relations and open the
+        Properties page of procedures and functions.</p></div><div class="section" lang="en"><div class="titlepage"><div><div><h4 class="title"><a name="frmanual-show-sys-tables"></a>Show system tables in tree</h4></div></div></div><p>The metadata for a Firebird database is stored in the database
         itself, in a set of tables whose names start with RDB$, called the
         system tables. There is usually no point in working with Firebird's
         system tables directly, as FlameRobin already queries them and

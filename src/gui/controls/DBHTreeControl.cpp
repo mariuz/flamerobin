@@ -31,12 +31,15 @@
 #endif
 
 #include <wx/artprov.h>
+#include <wx/bmpbndl.h>
 #include <wx/dataobj.h>
+#include <wx/display.h>
 #include <wx/dnd.h>
-#include <wx/imaglist.h>
 
 #include <algorithm>
 #include <map>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "config/Config.h"
@@ -194,21 +197,50 @@ void DBHTreeConfigCache::update(Subject* subject)
     loadFromConfig();
 }
 
-// DBHTreeImageList class
-class DBHTreeImageList: public wxImageList
+namespace
+{
+// the scale of the screen where the tree images have to follow it, else 1
+double getTreeImageScale(const wxWindow* window)
+{
+#ifdef __WXGTK3__
+    double scale = window ? window->GetContentScaleFactor() : 1.0;
+    if (wxDisplay::GetCount() > 0)
+    {
+        const wxDisplay display = window ? wxDisplay(window) : wxDisplay();
+        if (display.IsOk())
+            scale = std::max(scale, display.GetScaleFactor());
+    }
+    return scale > 0.0 ? scale : 1.0;
+#else
+    wxUnusedVar(window);
+    return 1.0;
+#endif
+}
+
+// in logical pixels, the bundles are drawn for the scale of the window
+int getTreeImageSize(const wxWindow* window)
+{
+    return getTreeImageScale(window) > 1.0 ? 24 : 16;
+}
+}
+
+// DBHTreeImages class: the images of the tree nodes and their indices, which
+// are the same for all sizes
+class DBHTreeImages
 {
 private:
+    std::vector<wxArtID> artIdsM;
     std::map<wxArtID, int> artIdIndicesM;
+    static wxBitmapBundle getBundle(const wxArtID& art, int logicalSize);
     void addImage(const wxArtID& art);
+    DBHTreeImages();
 public:
-    DBHTreeImageList();
-
-    static DBHTreeImageList& get();
-    int getImageIndex(const wxArtID& id);
+    static DBHTreeImages& get();
+    int getImageIndex(const wxArtID& id) const;
+    wxVector<wxBitmapBundle> getBundles(int logicalSize) const;
 };
 
-DBHTreeImageList::DBHTreeImageList()
-    : wxImageList(16, 16)
+DBHTreeImages::DBHTreeImages()
 {
     addImage(ART_Object);
     addImage(ART_Column);
@@ -278,29 +310,41 @@ DBHTreeImageList::DBHTreeImageList()
     addImage(ART_Views);
 }
 
-/*static*/ DBHTreeImageList& DBHTreeImageList::get()
+/*static*/ DBHTreeImages& DBHTreeImages::get()
 {
-    static DBHTreeImageList til;
-    return til;
+    static DBHTreeImages images;
+    return images;
 }
 
-void DBHTreeImageList::addImage(const wxArtID& art)
+/*static*/ wxBitmapBundle DBHTreeImages::getBundle(const wxArtID& art,
+    int logicalSize)
 {
-    wxSize size = wxArtProvider::GetSizeHint(wxART_OTHER);
-    if (size == wxDefaultSize)
-        size = wxSize(16, 16);
-    wxBitmap bmp(wxArtProvider::GetBitmap(art, wxART_OTHER, size));
-    if (!bmp.IsOk())
+    return wxArtProvider::GetBitmapBundle(art, wxART_OTHER,
+        wxSize(logicalSize, logicalSize));
+}
+
+void DBHTreeImages::addImage(const wxArtID& art)
+{
+    if (!getBundle(art, 16).IsOk())
         return;
-    artIdIndicesM[art] = Add(bmp);
+    artIdIndicesM[art] = static_cast<int>(artIdsM.size());
+    artIdsM.push_back(art);
 }
 
-int DBHTreeImageList::getImageIndex(const wxArtID& id)
+int DBHTreeImages::getImageIndex(const wxArtID& id) const
 {
     std::map<wxArtID, int>::const_iterator it = artIdIndicesM.find(id);
     if (it != artIdIndicesM.end())
         return (*it).second;
     return -1;
+}
+
+wxVector<wxBitmapBundle> DBHTreeImages::getBundles(int logicalSize) const
+{
+    wxVector<wxBitmapBundle> bundles;
+    for (const wxArtID& art : artIdsM)
+        bundles.push_back(getBundle(art, logicalSize));
+    return bundles;
 }
 
 // DBHTreeItemVisitor class
@@ -412,7 +456,7 @@ void DBHTreeItemVisitor::setNodeProperties(const MetadataItem& metadataItem,
     // see below
     //nodeTextBoldM = false;
 
-    nodeImageIndexM = DBHTreeImageList::get().getImageIndex(artId);
+    nodeImageIndexM = DBHTreeImages::get().getImageIndex(artId);
 
     size_t childCount = metadataItem.getChildrenCount();
     // fix the annoying inconsistency where the font style of a node
@@ -1068,7 +1112,8 @@ protected:
 public:
     DBHTreeItemData(DBHTreeControl* tree);
 
-    wxTreeItemId findSubNode(MetadataItem* item);
+    typedef std::unordered_map<MetadataItem*, wxTreeItemId> SubNodeMap;
+    SubNodeMap getSubNodes();
     MetadataItem* getObservedMetadata();
     void setObservedMetadata(MetadataItem* item, bool callUpdate = true);
 };
@@ -1089,18 +1134,19 @@ void DBHTreeItemData::subjectRemoved(Subject* subject)
         observedItemM = nullptr;
 }
 
-//! returns tree subnode that points to given metadata object
-wxTreeItemId DBHTreeItemData::findSubNode(MetadataItem* item)
+//! returns the direct subnodes, by the metadata object they point to
+DBHTreeItemData::SubNodeMap DBHTreeItemData::getSubNodes()
 {
+    SubNodeMap nodes;
     wxTreeItemIdValue cookie;
     wxTreeItemId id = GetId();
     for (wxTreeItemId ci = treeM->GetFirstChild(id, cookie); ci.IsOk();
         ci = treeM->GetNextChild(id, cookie))
     {
-        if (treeM->getMetadataItem(ci) == item)
-            return ci;
+        if (MetadataItem* item = treeM->getMetadataItem(ci))
+            nodes.emplace(item, ci);
     }
-    return wxTreeItemId();
+    return nodes;
 }
 
 MetadataItem* DBHTreeItemData::getObservedMetadata()
@@ -1256,9 +1302,12 @@ void DBHTreeItemData::update(Subject*)
                 std::sort(children.begin(), children.end(), sorter);
             }
 
+            // look up existing nodes in a map: searching the tree for each
+            // child takes quadratic time, minutes for some thousand nodes
+            // with the native control on Windows (#874)
+            SubNodeMap subNodes(getSubNodes());
+
             wxTreeItemId prevId;
-            wxTreeItemIdValue cookie;
-            wxTreeItemId ci = treeM->GetFirstChild(id, cookie);
             // create or update child nodes
             for (itChild = children.begin(); itChild != children.end(); ++itChild)
             {
@@ -1270,14 +1319,12 @@ void DBHTreeItemData::update(Subject*)
                 ++numVisibleChildren;
 
                 wxTreeItemId childId;
-                if (ci.IsOk() && treeM->getMetadataItem(ci) == *itChild)
+                SubNodeMap::iterator itNode = subNodes.find(*itChild);
+                if (itNode != subNodes.end())
                 {
-                    childId = ci;
-                    ci = treeM->GetNextChild(id, cookie);
-                }
-                else
-                {
-                    childId = findSubNode(*itChild);
+                    childId = itNode->second;
+                    // the node may be deleted below, don't find it again
+                    subNodes.erase(itNode);
                 }
 
                 // keep expansion state when the wxTreeItemId changes
@@ -1365,49 +1412,44 @@ void DBHTreeItemData::update(Subject*)
     }
     treeM->SetItemHasChildren(id, true);
 
-    // remove deleted items - one by one
-    bool itemsDeleted = false;
+    // find deleted items first and remove them afterwards: deleting nodes
+    // while iterating makes the generic tree control skip some of them
+    std::vector<wxTreeItemId> deletedNodes;
     wxTreeItemIdValue cookie;
     wxTreeItemId item = treeM->GetFirstChild(id, cookie);
-    MetadataItemSorter sorter;
+    const std::unordered_set<MetadataItem*> childSet(children.begin(),
+        children.end());
     while (item.IsOk())
     {
         MetadataItem* mitem = treeM->getMetadataItem(item);
-        if (tivObject.getSortChildren())
-            itChild = std::lower_bound(children.begin(), children.end(), mitem, sorter);
-        else
-            itChild = find(children.begin(), children.end(), mitem);
-
-        bool found = (itChild != children.end() && *itChild == mitem);
+        bool found = childSet.count(mitem) > 0;
 
         // we may need to hide servers without connected databases
         if (found && DBHTreeConfigCache::get().getHideServersNoConnectedDatabases())
         {
-            Server* s = dynamic_cast<Server*>(*itChild);
+            Server* s = dynamic_cast<Server*>(mitem);
             if (s && !s->hasConnectedDatabase())
                 found = false;
         }
         // we may need to hide disconnected databases
         if (found && DBHTreeConfigCache::get().getHideDisconnectedDatabases())
         {
-            Database* db = dynamic_cast<Database*>(*itChild);
+            Database* db = dynamic_cast<Database*>(mitem);
             if (db && !db->isConnected())
                 found = false;
         }
         // delete tree node and all children if metadata item not found
         if (!found)
-        {
-            itemsDeleted = true;
-            treeM->DeleteChildren(item);
-            wxTreeItemId next = treeM->GetNextChild(id, cookie);
-            treeM->Delete(item);
-            item = next;
-        }
-        else
-            item = treeM->GetNextChild(id, cookie);
+            deletedNodes.push_back(item);
+        item = treeM->GetNextChild(id, cookie);
+    }
+    for (const wxTreeItemId& node : deletedNodes)
+    {
+        treeM->DeleteChildren(node);
+        treeM->Delete(node);
     }
     // force-collapse node if all children deleted, unless it's the root node
-    if (itemsDeleted && 0 == treeM->GetChildrenCount(id, false)
+    if (!deletedNodes.empty() && 0 == treeM->GetChildrenCount(id, false)
         && canCollapseNode)
     {
         treeM->Collapse(id);
@@ -1519,13 +1561,9 @@ DBHTreeControl::DBHTreeControl(wxWindow* parent, const wxPoint& pos,
     : wxTreeCtrl(parent, ID_tree_ctrl, pos, size, style), Observer()
 {
     allowContextMenuM = true;
-/*  FIXME: dows not play nice with wxGenericImageList...
-           need to check whether sharing the image list has bad side-effects!
-
-    // create copy of static image list, set to be autodeleted
-    AssignImageList(new wxImageList(DBHTreeImageList::get()));
-*/
-    SetImageList(&DBHTreeImageList::get());
+    imageSizeM = getTreeImageSize(this);
+    SetImages(DBHTreeImages::get().getBundles(imageSizeM));
+    Bind(wxEVT_DPI_CHANGED, &DBHTreeControl::OnDPIChanged, this);
 
     defaultFontM = GetFont();
     DBHTreeConfigCache::get().attachObserver(this, true);
@@ -1534,6 +1572,19 @@ DBHTreeControl::DBHTreeControl(wxWindow* parent, const wxPoint& pos,
 DBHTreeControl::~DBHTreeControl()
 {
     DBHTreeConfigCache::get().detachObserver(this);
+}
+
+//! wxTreeCtrl redraws the images for the new scale itself, but their logical
+//  size may have to change too
+void DBHTreeControl::OnDPIChanged(wxDPIChangedEvent& event)
+{
+    const int imageSize = getTreeImageSize(this);
+    if (imageSize != imageSizeM)
+    {
+        imageSizeM = imageSize;
+        SetImages(DBHTreeImages::get().getBundles(imageSizeM));
+    }
+    event.Skip();
 }
 
 void DBHTreeControl::update(Subject*)

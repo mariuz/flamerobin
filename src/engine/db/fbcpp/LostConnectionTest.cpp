@@ -252,6 +252,18 @@ bool testLostConnection(const std::string& server, const std::string& path,
         }
         db->disconnect();
         ok = check(!db->isConnected(), "Disconnecting works") && ok;
+        ok = check(!tr->isActive(),
+            "Transaction from the lost attachment is no longer active") && ok;
+
+        db->setConnectionString(server + (":" + path));
+        db->connect();
+        ok = check(!tr->isActive(),
+            "Old transaction stays inactive after reconnecting") && ok;
+        tr->start();
+        ok = check(!fails(db, tr),
+            "Starting a new transaction works on the reconnected database") && ok;
+        tr->commit();
+        db->disconnect();
     }
     catch (const std::exception& e)
     {

@@ -242,6 +242,16 @@ void FbCppService::maintain(const MaintenanceConfig& config)
     });
 }
 
+void FbCppService::sweep(const std::string& dbPath)
+{
+    auto options = fbcpp::DatabaseRepairOptions()
+        .setDatabase(dbPath)
+        .setSweep(true);
+
+    fbcpp::DatabaseManager manager(getOwnClient(), buildServiceOptions());
+    manager.repair(options);
+}
+
 void FbCppService::setReplicaMode(const std::string& dbPath, int mode)
 {
     runService([this, dbPath, mode]() {
