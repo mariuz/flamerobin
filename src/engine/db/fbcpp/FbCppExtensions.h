@@ -139,6 +139,7 @@ public:
     void start(Attachment& attachment, const TransactionOptions& options = {});
     void commit();
     void rollback();
+    void abandon() noexcept;
 
 private:
     Attachment* attachmentM = nullptr;

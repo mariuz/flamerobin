@@ -580,4 +580,11 @@ void TransactionExt::rollback()
     state = TransactionState::ROLLED_BACK;
 }
 
+void TransactionExt::abandon() noexcept
+{
+    handle.reset();
+    attachmentM = nullptr;
+    state = TransactionState::ROLLED_BACK;
+}
+
 } // namespace fbcpp

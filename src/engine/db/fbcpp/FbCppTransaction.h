@@ -58,7 +58,11 @@ public:
     uint64_t getGeneration() const { return generationM.load(std::memory_order_acquire); }
     bool isValidForGeneration(uint64_t expectedGen) const;
 
+    static bool isConnectionOrHandleLost(const fbcpp::DatabaseException& e) noexcept;
+
 private:
+    void discardDeadTransaction() noexcept;
+
     std::shared_ptr<FbCppDatabase> databaseM;
     std::shared_ptr<fbcpp::Attachment> attachmentSnapshotM;
     std::shared_ptr<fbcpp::TransactionExt> transactionM;
