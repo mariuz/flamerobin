@@ -51,6 +51,8 @@ public:
     int hostButtonEvents = 0;
     int hostChildFocusEvents = 0;
     int resetLayoutCalls = 0;
+    int advanceForwardCalls = 0;
+    int advanceBackwardCalls = 0;
 
     MockHostFrame()
         : wxFrame(nullptr, wxID_ANY, "host")
@@ -74,6 +76,13 @@ public:
     virtual void addSqlEditor(ExecuteSqlFrame*, wxWindow*) override {}
     virtual void removeSqlEditor(ExecuteSqlFrame*, wxWindow*) override {}
     virtual void selectSqlEditor(wxWindow*) override {}
+    virtual void advanceSqlEditor(bool forward) override
+    {
+        if (forward)
+            ++advanceForwardCalls;
+        else
+            ++advanceBackwardCalls;
+    }
     virtual void setSqlEditorTitle(wxWindow*, const wxString&,
         const wxString&) override {}
     virtual void setSqlEditorEnvironment(wxWindow*,
@@ -124,6 +133,11 @@ bool testEmbeddedContentsAndHosts()
     SqlEditorHost::get()->resetWindowLayout();
     ok = check(host->resetLayoutCalls == 1,
         "SqlEditorHost::resetWindowLayout() dispatches to host") && ok;
+
+    SqlEditorHost::get()->advanceSqlEditor(true);
+    SqlEditorHost::get()->advanceSqlEditor(false);
+    ok = check(host->advanceForwardCalls == 1 && host->advanceBackwardCalls == 1,
+        "SqlEditorHost::advanceSqlEditor() dispatches forward and backward to host") && ok;
 
     wxFrame* owner = new wxFrame(host, wxID_ANY, "hidden owner");
     int ownerButtonEvents = 0;

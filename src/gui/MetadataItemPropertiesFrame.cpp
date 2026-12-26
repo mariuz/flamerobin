@@ -70,6 +70,7 @@ private:
     // the database of objectM, observed for changes of its environment
     Database* databaseM = nullptr;
     bool htmlReloadRequestedM;
+    bool focusAfterLoadM = false;
     PrintableHtmlWindow* html_window;
 
     // load page in idle handler, only request a reload in update()
@@ -87,6 +88,9 @@ public:
     MetadataItem* getObservedObject() const;
     MetadataItemPropertiesFrame* getParentFrame();
     void updateTabEnvironment();
+    void focusContent();
+    void focusContentLater();
+    void requestFocus();
 
     void setPage(const wxString& type);
     void refresh();
@@ -216,38 +220,82 @@ void MetadataItemPropertiesPanel::loadPage()
     MetadataLoaderTransaction tr((db) ? db->getMetadataLoader() : 0);
     SubjectLocker lock(objectM);
 
-    ProgressDialog pd(wxGetTopLevelParent(this), _("Processing template..."));
-    pd.doShow();
+    bool restoreFocus = focusAfterLoadM;
+    focusAfterLoadM = false;
 
-    wxString htmlpage;
-    HtmlTemplateProcessor tp(objectM, this);
-    try
     {
-        tp.processTemplateFile(htmlpage, fileName, 0, &pd);
-    }
-    catch (const std::exception& e)
-    {
-        pd.doHide();
-        wxMessageBox(wxString::FromUTF8(e.what()), _("Error Loading Properties"),
-            wxOK | wxICON_WARNING, this);
-        return;
-    }
-    HtmlTemplateProcessor::applyDarkModeIfNeeded(htmlpage);
+        ProgressDialog pd(wxGetTopLevelParent(this), _("Processing template..."));
+        pd.doShow();
 
-    pd.SetTitle(_("Rendering page..."));
+        wxString htmlpage;
+        HtmlTemplateProcessor tp(objectM, this);
+        try
+        {
+            tp.processTemplateFile(htmlpage, fileName, 0, &pd);
+        }
+        catch (const std::exception& e)
+        {
+            pd.doHide();
+            wxMessageBox(wxString::FromUTF8(e.what()), _("Error Loading Properties"),
+                wxOK | wxICON_WARNING, this);
+            return;
+        }
+        HtmlTemplateProcessor::applyDarkModeIfNeeded(htmlpage);
 
-    wxWindowUpdateLocker freeze(html_window);
-    int x = 0, y = 0;
-    html_window->GetViewStart(&x, &y);         // save scroll position
-    html_window->setPageSource(htmlpage);
-    html_window->Scroll(x, y);                 // restore scroll position
+        pd.SetTitle(_("Rendering page..."));
 
-    // set title
-    if (MetadataItemPropertiesFrame* pf = getParentFrame())
-    {
-        pf->setTabTitle(this, objectM->getName_() + ": "
-            + html_window->GetOpenedPageTitle());
+        wxWindowUpdateLocker freeze(html_window);
+        int x = 0, y = 0;
+        html_window->GetViewStart(&x, &y);         // save scroll position
+        html_window->setPageSource(htmlpage);
+        html_window->Scroll(x, y);                 // restore scroll position
+
+        // set title
+        if (MetadataItemPropertiesFrame* pf = getParentFrame())
+        {
+            pf->setTabTitle(this, objectM->getName_() + ": "
+                + html_window->GetOpenedPageTitle());
+        }
     }
+
+    // ProgressDialog takes focus while loading and does not return it to the
+    // page on close; restore focus once the dialog is destroyed (#892).
+    if (restoreFocus)
+        focusContentLater();
+}
+
+void MetadataItemPropertiesPanel::focusContent()
+{
+    if (html_window)
+        html_window->focusContent();
+    else
+        SetFocus();
+}
+
+void MetadataItemPropertiesPanel::focusContentLater()
+{
+    wxWeakRef<MetadataItemPropertiesPanel> self(this);
+    CallAfter([self]()
+        {
+            if (!self)
+                return;
+            MetadataItemPropertiesFrame* pf = self->getParentFrame();
+            if (!pf || pf->isDestroyed() || pf->getActivePanel() != self)
+                return;
+            wxTopLevelWindow* top = dynamic_cast<wxTopLevelWindow*>(
+                wxGetTopLevelParent(self));
+            if (!top || !top->IsShown() || !top->IsActive())
+                return;
+            self->focusContent();
+        });
+}
+
+void MetadataItemPropertiesPanel::requestFocus()
+{
+    if (htmlReloadRequestedM)
+        focusAfterLoadM = true;
+    else
+        focusContentLater();
 }
 
 //! closes window if observed object gets removed (disconnecting, dropping, etc)
@@ -439,7 +487,7 @@ void MetadataItemPropertiesPanel::refresh()
 void MetadataItemPropertiesPanel::OnRefresh(wxCommandEvent& WXUNUSED(event))
 {
     refresh();
-    SetFocus();
+    requestFocus();
 }
 
 // TODO: replace this with a nice generic property page icon for all types
@@ -551,6 +599,8 @@ MetadataItemPropertiesFrame::MetadataItemPropertiesFrame(wxWindow* parent,
         wxCommandEventHandler(MetadataItemPropertiesFrame::OnClosePage), NULL, this);
     Connect(wxID_REFRESH, wxEVT_COMMAND_MENU_SELECTED,
         wxCommandEventHandler(MetadataItemPropertiesFrame::OnRefresh), NULL, this);
+    Bind(frEVT_HTML_SWITCH_TAB,
+        &MetadataItemPropertiesFrame::OnSwitchTab, this);
     Connect(wxEVT_CHAR_HOOK,
         wxKeyEventHandler(MetadataItemPropertiesFrame::OnCharHook), NULL, this);
 }
@@ -779,10 +829,10 @@ void MetadataItemPropertiesFrame::showPanel(MetadataItemPropertiesPanel* panel,
         notebookM->SetSelection(pg);
 
     Show();
+    Raise();
 
     if (panel)
-        panel->SetFocus();
-    Raise();
+        panel->requestFocus();
 }
 
 // when last tab is closed, close the frame
@@ -845,6 +895,15 @@ void MetadataItemPropertiesFrame::closeActivePage()
         removePanel(panel);
 }
 
+void MetadataItemPropertiesFrame::advancePage(bool forward)
+{
+    if (!notebookM || notebookM->GetPageCount() < 2)
+        return;
+    notebookM->AdvanceSelection(forward);
+    if (MetadataItemPropertiesPanel* panel = getActivePanel())
+        panel->focusContentLater();
+}
+
 void MetadataItemPropertiesFrame::OnRefresh(wxCommandEvent& WXUNUSED(event))
 {
     refreshActivePage();
@@ -853,6 +912,11 @@ void MetadataItemPropertiesFrame::OnRefresh(wxCommandEvent& WXUNUSED(event))
 void MetadataItemPropertiesFrame::OnClosePage(wxCommandEvent& WXUNUSED(event))
 {
     closeActivePage();
+}
+
+void MetadataItemPropertiesFrame::OnSwitchTab(wxCommandEvent& event)
+{
+    advancePage(event.GetInt() != 0);
 }
 
 void MetadataItemPropertiesFrame::OnCharHook(wxKeyEvent& event)
@@ -870,6 +934,13 @@ void MetadataItemPropertiesFrame::OnCharHook(wxKeyEvent& event)
              (key == WXK_F4 && mods == wxMOD_CONTROL))
     {
         closeActivePage();
+        return;
+    }
+    else if ((key == WXK_TAB && (mods == wxMOD_RAW_CONTROL || mods == (wxMOD_RAW_CONTROL | wxMOD_SHIFT))) ||
+             ((key == WXK_PAGEDOWN || key == WXK_PAGEUP) && mods == wxMOD_RAW_CONTROL))
+    {
+        bool forward = (key == WXK_TAB) ? (mods == wxMOD_RAW_CONTROL) : (key == WXK_PAGEDOWN);
+        advancePage(forward);
         return;
     }
 

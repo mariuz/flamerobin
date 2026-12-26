@@ -212,6 +212,7 @@ public:
     virtual void addSqlEditor(ExecuteSqlFrame* editor, wxWindow* contents) override;
     virtual void removeSqlEditor(ExecuteSqlFrame* editor, wxWindow* contents) override;
     virtual void selectSqlEditor(wxWindow* contents) override;
+    virtual void advanceSqlEditor(bool forward) override;
     virtual void setSqlEditorTitle(wxWindow* contents, const wxString& label,
         const wxString& tooltip) override;
     virtual void setSqlEditorEnvironment(wxWindow* contents,

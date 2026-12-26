@@ -100,6 +100,19 @@ int main(int argc, char** argv)
         ok = check(!processed.Contains("ok2.svg"), "ok2.svg path replaced") && ok;
     }
 
+    // Test 4: Issue #892 - keydown script intercepts Ctrl+Tab / Ctrl+Shift+Tab / Ctrl+PageUp / Ctrl+PageDown
+    {
+        std::cout << "Test 4: prepareHtmlForDisplay injects tab-switching keydown handlers (#892)..." << std::endl;
+        wxString html = "<html><head><title>Table</title></head><body><p>Summary</p></body></html>";
+        wxString processed = PrintableHtmlWindow::prepareHtmlForDisplay(html);
+
+        ok = check(processed.Contains("fr://next_tab"), "contains fr://next_tab handler") && ok;
+        ok = check(processed.Contains("fr://prev_tab"), "contains fr://prev_tab handler") && ok;
+        ok = check(processed.Contains("key === 'Tab'"), "handles Tab key") && ok;
+        ok = check(processed.Contains("key === 'PageUp'"), "handles PageUp key") && ok;
+        ok = check(processed.Contains("key === 'PageDown'"), "handles PageDown key") && ok;
+    }
+
     if (ok)
     {
         std::cout << "All PrintableHtmlWindow SVG icon tests PASSED." << std::endl;

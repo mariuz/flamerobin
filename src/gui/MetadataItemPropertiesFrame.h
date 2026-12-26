@@ -90,12 +90,14 @@ private:
     MetadataItemPropertiesPanel* getActivePanel() const;
     void refreshActivePage();
     void closeActivePage();
+    void advancePage(bool forward);
 
     // event handling
     void OnNotebookPageClose(wxAuiNotebookEvent& event);
     void OnNotebookPageChanged(wxAuiNotebookEvent& event);
     void OnRefresh(wxCommandEvent& event);
     void OnClosePage(wxCommandEvent& event);
+    void OnSwitchTab(wxCommandEvent& event);
     void OnCharHook(wxKeyEvent& event);
 };
 
