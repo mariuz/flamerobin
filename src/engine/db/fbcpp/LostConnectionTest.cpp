@@ -250,6 +250,22 @@ bool testLostConnection(const std::string& server, const std::string& path,
             ok = check(fails(db, tr), "The first query after the loss is an error") && ok;
             ok = check(fails(db, tr), "The second one too") && ok;
         }
+
+        // Committing on a dead connection must fail and mark the transaction inactive (#888)
+        bool commitThrew = false;
+        try
+        {
+            tr->commit();
+        }
+        catch (const std::exception& e)
+        {
+            commitThrew = true;
+            std::cout << "  commit error after cut: " << e.what() << std::endl;
+        }
+        ok = check(commitThrew, "Committing after connection loss throws") && ok;
+        ok = check(!tr->isActive(),
+            "Transaction is marked inactive after commit fails on lost connection") && ok;
+
         db->disconnect();
         ok = check(!db->isConnected(), "Disconnecting works") && ok;
         ok = check(!tr->isActive(),

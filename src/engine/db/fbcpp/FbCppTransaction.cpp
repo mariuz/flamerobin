@@ -24,12 +24,63 @@
 #include "engine/db/fbcpp/FbCppTransaction.h"
 #include "engine/db/fbcpp/FbCppDatabase.h"
 #include "firebird/constants.h"
+#include <fb-cpp/Exception.h>
 #include <cstdint>
 #include <cstring>
 #include <wx/log.h>
 
 namespace fr
 {
+namespace
+{
+bool isConnectionOrHandleLostErrorCode(std::intptr_t code) noexcept
+{
+    switch (code)
+    {
+        case isc_bad_db_handle:
+        case isc_bad_trans_handle:
+        case isc_unavailable:
+        case isc_shutinprog:
+        case isc_shutdown:
+        case isc_conn_lost:
+        case isc_network_error:
+        case isc_net_read_err:
+        case isc_net_write_err:
+        case isc_lost_db_connection:
+        case isc_att_shutdown:
+        case isc_net_server_shutdown:
+            return true;
+        default:
+            return false;
+    }
+}
+} // namespace
+
+bool FbCppTransaction::isConnectionOrHandleLost(const fbcpp::DatabaseException& e) noexcept
+{
+    const auto& errors = e.getErrors();
+    for (size_t i = 0; i + 1 < errors.size() && errors[i] != isc_arg_end; i += 2)
+    {
+        if (errors[i] == isc_arg_gds && isConnectionOrHandleLostErrorCode(errors[i + 1]))
+            return true;
+    }
+    const std::string& sqlState = e.getSqlState();
+    return sqlState == "08003" || sqlState == "08006";
+}
+
+void FbCppTransaction::discardDeadTransaction() noexcept
+{
+    startedM.store(false, std::memory_order_release);
+    generationM.fetch_add(1, std::memory_order_release);
+    if (transactionM)
+        transactionM->abandon();
+    try
+    {
+        if (attachmentSnapshotM)
+            transactionM = std::make_shared<fbcpp::TransactionExt>(attachmentSnapshotM->getClient());
+    }
+    catch (...) {}
+}
 FbCppTransaction::FbCppTransaction(std::shared_ptr<FbCppDatabase> database)
     : databaseM(std::move(database)),
       modeM(TransactionAccessMode::Write), 
@@ -152,6 +203,11 @@ void FbCppTransaction::commit()
     std::lock_guard<std::recursive_mutex> lock(databaseM->getAttachmentMutex());
     if (transactionM && startedM.load(std::memory_order_acquire))
     {
+        if (!isActive())
+        {
+            discardDeadTransaction();
+            throw fbcpp::FbCppException("Database attachment is no longer connected");
+        }
         wxLogDebug("FbCppTransaction::commit() called.");
         try
         {
@@ -160,17 +216,19 @@ void FbCppTransaction::commit()
             generationM.fetch_add(1, std::memory_order_release);
             wxLogDebug("FbCppTransaction::commit() finished.");
         }
+        catch (const fbcpp::DatabaseException& e)
+        {
+            // Firebird keeps the transaction active when COMMIT fails due to a
+            // constraint, trigger, or conflict error. Only discard the handle
+            // when the connection or transaction handle itself is dead (#888).
+            if (isConnectionOrHandleLost(e) || !transactionM->isValid() || !isActive())
+                discardDeadTransaction();
+            throw;
+        }
         catch (...)
         {
-            startedM.store(false, std::memory_order_release);
-            generationM.fetch_add(1, std::memory_order_release);
-            // the handle may be dead (e.g. attachment aborted): replace with fresh shared_ptr
-            try
-            {
-                if (attachmentSnapshotM)
-                    transactionM = std::make_shared<fbcpp::TransactionExt>(attachmentSnapshotM->getClient());
-            }
-            catch (...) {}
+            if (!transactionM || !transactionM->isValid() || !isActive())
+                discardDeadTransaction();
             throw;
         }
     }
@@ -185,8 +243,7 @@ void FbCppTransaction::rollback()
     {
         if (!isActive())
         {
-            startedM.store(false, std::memory_order_release);
-            generationM.fetch_add(1, std::memory_order_release);
+            discardDeadTransaction();
             return;
         }
         try
@@ -197,15 +254,7 @@ void FbCppTransaction::rollback()
         }
         catch (...)
         {
-            startedM.store(false, std::memory_order_release);
-            generationM.fetch_add(1, std::memory_order_release);
-            // the handle may be dead (e.g. attachment aborted): replace with fresh shared_ptr
-            try
-            {
-                if (attachmentSnapshotM)
-                    transactionM = std::make_shared<fbcpp::TransactionExt>(attachmentSnapshotM->getClient());
-            }
-            catch (...) {}
+            discardDeadTransaction();
             throw;
         }
     }
@@ -217,7 +266,29 @@ void FbCppTransaction::commitRetain()
         return;
     std::lock_guard<std::recursive_mutex> lock(databaseM->getAttachmentMutex());
     if (transactionM && startedM.load(std::memory_order_acquire))
-        transactionM->commitRetaining();
+    {
+        if (!isActive())
+        {
+            discardDeadTransaction();
+            throw fbcpp::FbCppException("Database attachment is no longer connected");
+        }
+        try
+        {
+            transactionM->commitRetaining();
+        }
+        catch (const fbcpp::DatabaseException& e)
+        {
+            if (isConnectionOrHandleLost(e) || !transactionM->isValid() || !isActive())
+                discardDeadTransaction();
+            throw;
+        }
+        catch (...)
+        {
+            if (!transactionM || !transactionM->isValid() || !isActive())
+                discardDeadTransaction();
+            throw;
+        }
+    }
 }
 
 void FbCppTransaction::rollbackRetain()
