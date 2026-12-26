@@ -113,6 +113,8 @@ Source: ..\..\code-templates\*.*; DestDir: {app}\code-templates; Flags: ignoreve
 Source: ..\..\html-templates\*.*; DestDir: {app}\html-templates; Flags: ignoreversion
 Source: ..\..\sys-templates\*.*; DestDir: {app}\sys-templates; Flags: ignoreversion
 Source: ..\..\xml-styles\*.*; DestDir: {app}\xml-styles; Flags: ignoreversion
+Source: ..\..\res\svg\*.*; DestDir: {app}\images\svg; Flags: ignoreversion
+Source: ..\..\res\svg_classic\*.*; DestDir: {app}\images\svg_classic; Flags: ignoreversion
 ;Source: ..\..\xml-styles\*.*; DestDir: {localappdata}\flamerobin\xml-styles; Flags: onlyifdoesntexist
 #ifndef X64VERSION
 ;Source: ..\..\res\system32\msvcr71.dll; DestDir: {app}

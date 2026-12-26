@@ -25,6 +25,10 @@
         <Directory Id="HtmlTemplatesFolder" Name="html-templates" />
         <Directory Id="SysTemplatesFolder" Name="sys-templates" />
         <Directory Id="XmlStylesFolder" Name="xml-styles" />
+        <Directory Id="ImagesFolder" Name="images">
+          <Directory Id="ImagesSvgFolder" Name="svg" />
+          <Directory Id="ImagesSvgClassicFolder" Name="svg_classic" />
+        </Directory>
         <Directory Id="PluginsFolder" Name="plugins" />
         <Directory Id="IntlFolder" Name="intl" />
         <Directory Id="TzdataFolder" Name="tzdata" />
@@ -87,6 +91,14 @@
 
     <ComponentGroup Id="XmlStylesFiles" Directory="XmlStylesFolder">
       <Files Include="..\..\xml-styles\**" />
+    </ComponentGroup>
+
+    <ComponentGroup Id="ImagesSvgFiles" Directory="ImagesSvgFolder">
+      <Files Include="..\..\res\svg\**" />
+    </ComponentGroup>
+
+    <ComponentGroup Id="ImagesSvgClassicFiles" Directory="ImagesSvgClassicFolder">
+      <Files Include="..\..\res\svg_classic\**" />
     </ComponentGroup>
 
     <ComponentGroup Id="FirebirdClientFiles" Directory="INSTALLFOLDER">
@@ -202,6 +214,8 @@
       <ComponentGroupRef Id="HtmlTemplatesFiles" />
       <ComponentGroupRef Id="SysTemplatesFiles" />
       <ComponentGroupRef Id="XmlStylesFiles" />
+      <ComponentGroupRef Id="ImagesSvgFiles" />
+      <ComponentGroupRef Id="ImagesSvgClassicFiles" />
       <ComponentGroupRef Id="FirebirdClientFiles" />
       <ComponentGroupRef Id="FirebirdPluginsFiles" />
       <ComponentGroupRef Id="FirebirdIntlFiles" />

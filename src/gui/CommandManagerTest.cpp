@@ -118,6 +118,16 @@ int main(int argc, char** argv)
     wxBitmapBundle toggleBundle = wxBitmapBundle::FromSVG(svg_toggleview, wxSize(16, 16));
     ok = check(toggleBundle.IsOk(), "Toggle Split View embedded SVG parses into valid wxBitmapBundle") && ok;
 
+    // Test 9: Issue #886 - Primary+Foreign Key icon displays both PK and FK keys
+    std::cout << "Test 9: Primary+Foreign Key dual-key icon..." << std::endl;
+    wxString pkfkSvg(svg_pkfk);
+    ok = check(pkfkSvg.Contains("#FFC107"), "PK+FK SVG includes Primary Key yellow fill (#FFC107)") && ok;
+    ok = check(pkfkSvg.Contains("#4CAF50"), "PK+FK SVG includes Foreign Key green fill (#4CAF50)") && ok;
+    ok = check(!pkfkSvg.Contains("#00BCD4"), "PK+FK SVG does not use legacy single-key cyan fill (#00BCD4)") && ok;
+    ok = check(pkfkSvg != wxString(svg_pk) && pkfkSvg != wxString(svg_fk), "PK+FK SVG differs from PK-only and FK-only SVGs") && ok;
+    wxBitmapBundle pkfkBundle = wxBitmapBundle::FromSVG(svg_pkfk, wxSize(16, 16));
+    ok = check(pkfkBundle.IsOk(), "PK+FK embedded SVG parses into valid wxBitmapBundle") && ok;
+
     if (ok)
         std::cout << "All CommandManager tests PASSED." << std::endl;
     return ok ? 0 : 1;
