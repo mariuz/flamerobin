@@ -172,22 +172,24 @@ bool testLiveFailedCommit(const std::string& server)
 
         fr::ITransactionPtr tr = db->createTransaction();
 
-        // Setup schema matching issue #888
+        // Setup schema using an ON TRANSACTION COMMIT trigger so COMMIT fails
+        // reliably at commit time across Firebird 3, 4, 5, and 6 (FB 6
+        // validates ALTER TABLE ADD FOREIGN KEY at DDL execution time).
         tr->start();
-        execSql(db, tr, "CREATE TABLE PARENT (ID INTEGER NOT NULL PRIMARY KEY)");
-        execSql(db, tr, "CREATE TABLE CHILD (PARENT_ID INTEGER)");
         execSql(db, tr, "CREATE TABLE LOG_TEST (TXT VARCHAR(20))");
+        execSql(db, tr, "CREATE EXCEPTION COMMIT_BLOCKED 'Blocked at commit'");
+        execSql(db, tr,
+            "CREATE TRIGGER TRG_ON_COMMIT ACTIVE ON TRANSACTION COMMIT AS "
+            "BEGIN "
+            "  IF (EXISTS (SELECT 1 FROM LOG_TEST WHERE TXT = 'block')) THEN "
+            "    EXCEPTION COMMIT_BLOCKED; "
+            "END");
         tr->commit();
 
-        tr->start();
-        execSql(db, tr, "INSERT INTO CHILD (PARENT_ID) VALUES (99)");
-        tr->commit();
-
-        // 1. Insert pending row + add invalid FK, then attempt COMMIT
+        // 1. Insert pending row + blocking row, then attempt COMMIT
         tr->start();
         execSql(db, tr, "INSERT INTO LOG_TEST (TXT) VALUES ('pending')");
-        execSql(db, tr,
-            "ALTER TABLE CHILD ADD CONSTRAINT FK_CHILD FOREIGN KEY (PARENT_ID) REFERENCES PARENT (ID)");
+        execSql(db, tr, "INSERT INTO LOG_TEST (TXT) VALUES ('block')");
 
         bool commitFailed = false;
         try
@@ -199,29 +201,28 @@ bool testLiveFailedCommit(const std::string& server)
             commitFailed = true;
             std::cout << "  Expected commit failure: " << e.what() << std::endl;
         }
-        ok = check(commitFailed, "COMMIT with invalid FK throws an exception") && ok;
+        ok = check(commitFailed, "COMMIT blocked by ON TRANSACTION COMMIT trigger throws") && ok;
         ok = check(tr->isActive(), "Transaction remains active after failed COMMIT") && ok;
 
-        // Pending row must still be visible in the same active transaction
-        ok = check(queryCount(db, tr, "SELECT COUNT(*) FROM LOG_TEST") == 1,
-            "Pending row is still visible in the same transaction after failed COMMIT") && ok;
+        // Pending rows must still be visible in the same active transaction
+        ok = check(queryCount(db, tr, "SELECT COUNT(*) FROM LOG_TEST") == 2,
+            "Pending rows are still visible in the same transaction after failed COMMIT") && ok;
 
-        // Drop the invalid constraint and commit again in the same transaction
-        execSql(db, tr, "ALTER TABLE CHILD DROP CONSTRAINT FK_CHILD");
+        // Fix the blocker and commit again in the same transaction
+        execSql(db, tr, "DELETE FROM LOG_TEST WHERE TXT = 'block'");
         tr->commit();
         ok = check(!tr->isActive(), "Transaction is inactive after retry COMMIT succeeds") && ok;
 
         // Verify persisted row in a fresh transaction
         tr->start();
         ok = check(queryCount(db, tr, "SELECT COUNT(*) FROM LOG_TEST") == 1,
-            "Pending row is persisted after fixing constraint and retrying COMMIT") && ok;
+            "Pending row is persisted after fixing blocker and retrying COMMIT") && ok;
         tr->commit();
 
         // 2. Rollback after failed COMMIT must cleanly discard pending work
         tr->start();
         execSql(db, tr, "INSERT INTO LOG_TEST (TXT) VALUES ('pending_rb')");
-        execSql(db, tr,
-            "ALTER TABLE CHILD ADD CONSTRAINT FK_CHILD FOREIGN KEY (PARENT_ID) REFERENCES PARENT (ID)");
+        execSql(db, tr, "INSERT INTO LOG_TEST (TXT) VALUES ('block')");
 
         bool commitFailed2 = false;
         try
@@ -232,7 +233,7 @@ bool testLiveFailedCommit(const std::string& server)
         {
             commitFailed2 = true;
         }
-        ok = check(commitFailed2, "Second COMMIT with invalid FK throws") && ok;
+        ok = check(commitFailed2, "Second blocked COMMIT throws") && ok;
         ok = check(tr->isActive(), "Transaction remains active before explicit ROLLBACK") && ok;
 
         tr->rollback();
