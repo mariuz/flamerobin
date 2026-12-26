@@ -66,7 +66,7 @@ const char* const svg_package = R"svg(<svg width="16" height="16" viewBox="0 0 2
 
 const char* const svg_pk = R"svg(<svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path fill="#FFC107" d="M21 10h-8.35A5.99 5.99 0 0 0 7 6c-3.31 0-6 2.69-6 6s2.69 6 6 6a5.99 5.99 0 0 0 5.65-4H13l2 2 2-2 2 2 4-4.04L21 10zM7 15c-1.65 0-3-1.35-3-3s1.35-3 3-3 3 1.35 3 3-1.35 3-3 3z"/></svg>)svg";
 
-const char* const svg_pkfk = R"svg(<svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path fill="#00BCD4" d="M21 10h-8.35A5.99 5.99 0 0 0 7 6c-3.31 0-6 2.69-6 6s2.69 6 6 6a5.99 5.99 0 0 0 5.65-4H13l2 2 2-2 2 2 4-4.04L21 10zM7 15c-1.65 0-3-1.35-3-3s1.35-3 3-3 3 1.35 3 3-1.35 3-3 3z"/></svg>)svg";
+const char* const svg_pkfk = R"svg(<svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path fill="#FFC107" d="M21.5 4.5H10.15A4.6 4.6 0 1 0 10.15 7.5H11.3L13.1 9.7L14.9 7.5L16.7 9.7L23 6L21.5 4.5ZM5.8 8A2 2 0 1 1 5.8 4A2 2 0 1 1 5.8 8Z"/><path fill="#4CAF50" d="M21.5 16.5H10.15A4.6 4.6 0 1 0 10.15 19.5H11.3L13.1 21.7L14.9 19.5L16.7 21.7L23 18L21.5 16.5ZM5.8 20A2 2 0 1 1 5.8 16A2 2 0 1 1 5.8 20Z"/></svg>)svg";
 
 const char* const svg_plan = R"svg(<svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path fill="#00BCD4" d="M7 15h7v2H7zm0-4h10v2H7zm0-4h10v2H7zm12-4h-4.18C14.4 1.84 13.3 1 12 1c-1.3 0-2.4.84-2.82 2H5c-.14 0-.27.01-.4.04a2.008 2.008 0 0 0-1.44 1.19c-.1.23-.16.49-.16.77v14c0 .27.06.54.16.78s.25.45.43.64c.27.27.62.47 1.01.55.13.02.26.03.4.03h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7-.25c.41 0 .75.34.75.75s-.34.75-.75.75-.75-.34-.75-.75.34-.75.75-.75zM19 19H5V5h14v14z"/></svg>)svg";
 
