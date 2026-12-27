@@ -75,21 +75,26 @@ void Procedure::loadChildren()
     wxMBConv* converter = db->getCharsetConverter();
 
     std::string sql(
-        "select rdb$parameter_name, rdb$field_source, "
-        "rdb$parameter_type, "
+        "select p.rdb$parameter_name, p.rdb$field_source, "
+        "p.rdb$parameter_type, "
     );
-    sql += db->getODSVersion().isFB21OrHigher() ? "rdb$default_source, rdb$null_flag, rdb$parameter_mechanism,  " : "null, null, -1, ";
-    sql += db->getODSVersion().isFB25OrHigher() ? " rdb$field_name, rdb$relation_name, " : " null, null, ";
-	sql += "rdb$description from rdb$procedure_parameters "
-		"where rdb$procedure_name = ? ";
+    sql += db->getODSVersion().isFB21OrHigher() ? "p.rdb$default_source, p.rdb$null_flag, p.rdb$parameter_mechanism, " : "null, null, -1, ";
+    sql += db->getODSVersion().isFB25OrHigher() ? " p.rdb$field_name, p.rdb$relation_name, " : " null, null, ";
+    sql += "p.rdb$description, " + Domain::getFieldsSelectColumns();
+    sql += " from rdb$procedure_parameters p "
+        "left outer join rdb$fields f on f.rdb$field_name = p.rdb$field_source "
+        "left outer join rdb$character_sets c on c.rdb$character_set_id = f.rdb$character_set_id "
+        "left outer join rdb$collations ld on ld.rdb$collation_id = f.rdb$collation_id "
+        " and ld.rdb$character_set_id = f.rdb$character_set_id "
+        "where p.rdb$procedure_name = ? ";
     if (getParent()->getType() == ntDatabase) {
-        sql += db->getODSVersion().isFB30OrHigher() ? " and rdb$package_name is null " : "";
+        sql += db->getODSVersion().isFB30OrHigher() ? " and p.rdb$package_name is null " : "";
     }
     else
         if (getParent()->getType() == ntPackage) {
-            sql += db->getODSVersion().isFB30OrHigher() ? " and rdb$package_name = ? " : "";
+            sql += db->getODSVersion().isFB30OrHigher() ? " and p.rdb$package_name = ? " : "";
         }
-    sql += "order by rdb$parameter_type, rdb$parameter_number";
+    sql += "order by p.rdb$parameter_type, p.rdb$parameter_number";
 
     fr::IStatementPtr& st1 = loader->getStatement(sql);
     st1->setString(0, wx2std(getName_(), converter));
@@ -97,6 +102,9 @@ void Procedure::loadChildren()
         st1->setString(1, wx2std(getParent()->getName_(), converter));
     }
     st1->execute();
+
+    const bool hasDomainColumns =
+        (st1->getColumnCount() >= 9 + Domain::kFieldsSelectColumnCount);
 
     ParameterPtrs parameters;
     while (st1->fetch())
@@ -132,6 +140,9 @@ void Procedure::loadChildren()
         }
 
         bool hasDescription = !st1->isNull(8);
+
+        if (hasDomainColumns && !source.empty() && !st1->isNull(9))
+            db->primeDomain(source, st1, converter, 9);
 
         ParameterPtr par = findParameter(param_name);
         if (!par)

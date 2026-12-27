@@ -42,12 +42,17 @@ private:
 
     static std::string getLoadStatement(bool list);
     void loadProperties(fr::IStatementPtr& statement, wxMBConv* converter);
+    void loadPropertiesFromColumns(fr::IStatementPtr& statement,
+        wxMBConv* converter, int firstColIndex);
     friend class DomainCollectionBase;
     friend class Domains;
 protected:
     virtual void loadProperties();
 public:
     Domain(DatabasePtr database, const wxString& name);
+
+    static std::string getFieldsSelectColumns();
+    static constexpr int kFieldsSelectColumnCount = 13;
 
     static wxString dataTypeToString(short datatype, short scale,
         short precision, short subtype, short length);
@@ -80,6 +85,8 @@ protected:
         const wxString& name);
 public:
     DomainPtr getDomain(const wxString& name);
+    DomainPtr primeDomain(const wxString& name, fr::IStatementPtr& statement,
+        wxMBConv* converter, int firstColIndex);
 };
 
 class Domains: public DomainCollectionBase

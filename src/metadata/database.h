@@ -106,6 +106,7 @@ private:
     bool reserveM = false;
 
     void load(const fr::DatabaseInfoData& infoData);
+    void setActiveTransactions(const std::vector<fr::TransactionInfo>& transactions);
 public:
     int getPageSize() const;
     int getBuffers() const;
@@ -244,6 +245,7 @@ private:
 
     DatabaseInfo databaseInfoM;
     wxLongLong databaseInfoLoadedM;
+    bool databaseInfoHasActiveTransactionsM = false;
     DatabaseODSVersion databaseODSVersionM;
 
     CharacterSetsPtr characterSetsM;
@@ -286,6 +288,7 @@ private:
     void loadCollections(ProgressIndicator* progressIndicator);
     void loadRelationCollections(ProgressIndicator* progressIndicator);
     void loadTriggerCollections(ProgressIndicator* progressIndicator);
+    void loadIndexCollections(ProgressIndicator* progressIndicator);
 
     void loadDatabaseInfoFromEngine();
     void loadDatabaseInfoFromRDBDatabase();
@@ -372,6 +375,8 @@ public:
     wxString loadDomainNameForColumn(const wxString& table,
         const wxString& field);
     DomainPtr getDomain(const wxString& name);
+    DomainPtr primeDomain(const wxString& name, fr::IStatementPtr& statement,
+        wxMBConv* converter, int firstColIndex);
 
     void loadGeneratorValues();
     Relation* getRelationForTrigger(DMLTrigger* trigger);
@@ -462,7 +467,7 @@ public:
     virtual void acceptVisitor(MetadataItemVisitor* visitor);
     virtual void loadProperties() override;
 
-    const DatabaseInfo& getInfo();
+    const DatabaseInfo& getInfo(bool includeActiveTransactions = false);
     const DatabaseODSVersion& getODSVersion() const;
     void reloadInfo();
 

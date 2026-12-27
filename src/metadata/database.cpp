@@ -206,6 +206,12 @@ void DatabaseInfo::load(const fr::DatabaseInfoData& infoData)
     activeTransactionsM = infoData.activeTransactions;
 }
 
+void DatabaseInfo::setActiveTransactions(
+    const std::vector<fr::TransactionInfo>& transactions)
+{
+    activeTransactionsM = transactions;
+}
+
 int DatabaseInfo::getCryptState() const
 {
     return cryptStateM;
@@ -485,6 +491,17 @@ DomainPtr Database::getDomain(const wxString& name)
         return sysDomainsM->getDomain(name);
     else
         return userDomainsM->getDomain(name);
+}
+
+DomainPtr Database::primeDomain(const wxString& name,
+    fr::IStatementPtr& statement, wxMBConv* converter, int firstColIndex)
+{
+    if (name.empty())
+        return DomainPtr();
+    if (MetadataItem::hasSystemPrefix(name))
+        return sysDomainsM->primeDomain(name, statement, converter, firstColIndex);
+    else
+        return userDomainsM->primeDomain(name, statement, converter, firstColIndex);
 }
 
 bool Database::isDefaultCollation(const wxString& charset,
@@ -1672,14 +1689,17 @@ void Database::loadTriggerCollections(ProgressIndicator* progressIndicator)
 
     bool hasBinAnd = getODSVersion().isFB21OrHigher();
 
-    std::string sql = "select rdb$trigger_name, rdb$trigger_inactive, rdb$trigger_type from rdb$triggers ";
-    sql += " where (rdb$system_flag = 0 or rdb$system_flag is null) ";
-    sql += " order by 1";
+    std::string sql =
+        "select rdb$trigger_name, rdb$trigger_inactive, rdb$trigger_type, rdb$relation_name "
+        "from rdb$triggers "
+        "where (rdb$system_flag = 0 or rdb$system_flag is null) "
+        "order by 1";
 
     fr::IStatementPtr& st = loader->getStatement(sql);
     st->execute();
 
     wxArrayString dmlNames, dmlInactive;
+    std::vector<std::pair<wxString, wxString>> dmlRelations;
     wxArrayString dbNames, dbInactive;
     wxArrayString ddlNames, ddlInactive;
 
@@ -1707,6 +1727,10 @@ void Database::loadTriggerCollections(ProgressIndicator* progressIndicator)
         if (triggerKind == 0) {
             dmlNames.push_back(name);
             if (inactive) dmlInactive.push_back(name);
+            wxString relName;
+            if (st->getColumnCount() >= 4 && !st->isNull(3))
+                relName = std2wxIdentifier(st->getString(3), converter);
+            dmlRelations.emplace_back(name, relName);
         }
         else if (triggerKind == 1) {
             dbNames.push_back(name);
@@ -1721,6 +1745,11 @@ void Database::loadTriggerCollections(ProgressIndicator* progressIndicator)
     if (DMLtriggersM) {
         DMLtriggersM->setItems(dmlNames);
         DMLtriggersM->setInactiveItems(dmlInactive);
+        for (const auto& entry : dmlRelations)
+        {
+            if (DMLTriggerPtr trig = DMLtriggersM->findByName(entry.first))
+                trig->setRelationName(entry.second);
+        }
     }
     if (DBTriggersM) {
         DBTriggersM->setItems(dbNames);
@@ -1729,6 +1758,63 @@ void Database::loadTriggerCollections(ProgressIndicator* progressIndicator)
     if (DDLTriggersM) {
         DDLTriggersM->setItems(ddlNames);
         DDLTriggersM->setInactiveItems(ddlInactive);
+    }
+}
+
+void Database::loadIndexCollections(ProgressIndicator* progressIndicator)
+{
+    MetadataLoader* loader = getMetadataLoader();
+    MetadataLoaderTransaction tr(loader);
+    wxMBConv* converter = getCharsetConverter();
+
+    std::string sql =
+        "select a.rdb$index_name, a.rdb$index_inactive, "
+        " case when exists ("
+        "   select 1 from rdb$relation_constraints b"
+        "   where b.rdb$index_name = a.rdb$index_name"
+        " ) then 1 else 0 end "
+        "from rdb$indices a "
+        "where (a.rdb$system_flag = 0 or a.rdb$system_flag is null) "
+        "order by 1";
+
+    fr::IStatementPtr& st = loader->getStatement(sql);
+    st->execute();
+
+    wxArrayString allNames, allInactive;
+    wxArrayString sysNames, sysInactive;
+
+    while (st->fetch())
+    {
+        checkProgressIndicatorCanceled(progressIndicator);
+        wxString name(std2wxIdentifier(st->getString(0), converter));
+        bool inactive = (!st->isNull(1) && st->getInt32(1) == 1);
+        bool isConstraintIndex = (!st->isNull(2) && st->getInt32(2) == 1);
+
+        allNames.push_back(name);
+        if (inactive)
+            allInactive.push_back(name);
+        if (isConstraintIndex)
+        {
+            sysNames.push_back(name);
+            if (inactive)
+                sysInactive.push_back(name);
+        }
+    }
+
+    if (indicesM)
+    {
+        indicesM->setItems(allNames);
+        indicesM->setInactiveItems(allInactive);
+    }
+    if (sysIndicesM)
+    {
+        sysIndicesM->setItems(sysNames);
+        sysIndicesM->setInactiveItems(sysInactive);
+    }
+    if (usrIndicesM)
+    {
+        usrIndicesM->setItems(allNames);
+        usrIndicesM->setInactiveItems(allInactive);
     }
 }
 
@@ -1805,13 +1891,7 @@ void Database::loadCollections(ProgressIndicator* progressIndicator)
     sysDomainsM->load(progressIndicator);
 
     pih.init(_("indexes"), collectionCount, 13);
-    indicesM->load(progressIndicator);
-
-    pih.init(_("system indices"), collectionCount, 14);
-    sysIndicesM->load(progressIndicator);
-
-    pih.init(_("indexes"), collectionCount, 15);
-    usrIndicesM->load(progressIndicator);
+    loadIndexCollections(progressIndicator);
 
     if (getODSVersion().isFB30OrHigher()) {
         pih.init(_("users"), collectionCount, 16);
@@ -2656,7 +2736,7 @@ void Database::setUIDGeneratorValue(unsigned value)
     uniqueDatabaseId = value;
 }
 
-const DatabaseInfo& Database::getInfo()
+const DatabaseInfo& Database::getInfo(bool includeActiveTransactions)
 {
     try
     {
@@ -2665,10 +2745,21 @@ const DatabaseInfo& Database::getInfo()
         // value may jump or even actually decrease, for instance on timezone
         // change or when daylight saving time ends...
         wxLongLong millisDelta = millisNow - databaseInfoLoadedM;
-        if (millisDelta >= 1000 || millisDelta <= -1000)
+        bool stale = (millisDelta >= 1000 || millisDelta <= -1000);
+        if (stale)
         {
             databaseInfoLoadedM = millisNow;
+            databaseInfoHasActiveTransactionsM = false;
             loadDatabaseInfoFromEngine();
+        }
+        if (includeActiveTransactions
+            && (stale || !databaseInfoHasActiveTransactionsM)
+            && databaseDAL_M)
+        {
+            std::vector<fr::TransactionInfo> activeTxs;
+            databaseDAL_M->getActiveTransactions(activeTxs);
+            databaseInfoM.setActiveTransactions(activeTxs);
+            databaseInfoHasActiveTransactionsM = true;
         }
     }
     catch (...)

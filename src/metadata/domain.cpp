@@ -42,29 +42,36 @@
 #include "sql/SqlTokenizer.h"
 
 /*static*/
+std::string Domain::getFieldsSelectColumns()
+{
+    return
+        " f.rdb$field_type,"
+        " f.rdb$field_sub_type,"
+        " f.rdb$field_length,"
+        " f.rdb$field_precision,"
+        " f.rdb$field_scale,"
+        " c.rdb$character_set_name,"
+        " f.rdb$character_length,"
+        " f.rdb$null_flag,"
+        " f.rdb$default_source,"
+        " ld.rdb$collation_name,"
+        " f.rdb$validation_source,"
+        " f.rdb$computed_blr,"
+        " c.rdb$bytes_per_character";
+}
+
+/*static*/
 std::string Domain::getLoadStatement(bool list)
 {
     std::string stmt("select "
-            " f.rdb$field_name,"            //  1
-            " f.rdb$field_type,"            //  2
-            " f.rdb$field_sub_type,"        //  3
-            " f.rdb$field_length,"          //  4
-            " f.rdb$field_precision,"       //  5
-            " f.rdb$field_scale,"           //  6
-            " c.rdb$character_set_name,"    //  7
-            " f.rdb$character_length,"      //  8
-            " f.rdb$null_flag,"             //  9
-            " f.rdb$default_source,"        // 10
-            " l.rdb$collation_name,"        // 11
-            " f.rdb$validation_source,"     // 12
-            " f.rdb$computed_blr,"          // 13
-            " c.rdb$bytes_per_character"    // 14
+            " f.rdb$field_name,"
+            + getFieldsSelectColumns() +
         " from rdb$fields f"
         " left outer join rdb$character_sets c"
             " on c.rdb$character_set_id = f.rdb$character_set_id"
-        " left outer join rdb$collations l"
-            " on l.rdb$collation_id = f.rdb$collation_id"
-            " and l.rdb$character_set_id = f.rdb$character_set_id"
+        " left outer join rdb$collations ld"
+            " on ld.rdb$collation_id = f.rdb$collation_id"
+            " and ld.rdb$character_set_id = f.rdb$character_set_id"
         " where f.rdb$field_name ");
 	if (list) {
 		stmt += "not starting with 'RDB$' ";
@@ -128,71 +135,77 @@ wxString Domain::trimDefaultValue(const wxString& value)
 
 void Domain::loadProperties(fr::IStatementPtr& statement, wxMBConv* converter)
 {
+    loadPropertiesFromColumns(statement, converter, 1);
+}
+
+void Domain::loadPropertiesFromColumns(fr::IStatementPtr& statement,
+    wxMBConv* converter, int c0)
+{
     setPropertiesLoaded(false);
 
-    datatypeM = (short)statement->getInt32(1);
-    if (statement->isNull(2))
+    datatypeM = (short)statement->getInt32(c0 + 0);
+    if (statement->isNull(c0 + 1))
         subtypeM = 0;
     else
-        subtypeM = (short)statement->getInt32(2);
+        subtypeM = (short)statement->getInt32(c0 + 1);
 
     // determine the (var)char field length
     // - use char_len when available (> 0), this handles special system fields
     // - computed columns have char_len = 0, use field_len/bytes_per_char
     // - older metadata can have char_len null, keep existing fallback behavior
-    lengthM = (short)statement->getInt32(3);
+    lengthM = (short)statement->getInt32(c0 + 2);
     short charLength = 0;
-    if (!statement->isNull(7))
-        charLength = (short)statement->getInt32(7);
+    if (!statement->isNull(c0 + 6))
+        charLength = (short)statement->getInt32(c0 + 6);
     if (charLength > 0)
         lengthM = charLength;
     else
     {
         int bpc = 0;   // bytes per char
-        if (!statement->isNull(13))
-            bpc = statement->getInt32(13);
-        if (bpc && (!statement->isNull(7) || !statement->isNull(12)))
+        if (!statement->isNull(c0 + 12))
+            bpc = statement->getInt32(c0 + 12);
+        if (bpc && (!statement->isNull(c0 + 6) || !statement->isNull(c0 + 11)))
             lengthM /= bpc;
     }
 
-    if (statement->isNull(4))
+    if (statement->isNull(c0 + 3))
         precisionM = 0;
     else
-        precisionM = (short)statement->getInt32(4);
-    if (statement->isNull(5))
+        precisionM = (short)statement->getInt32(c0 + 3);
+    if (statement->isNull(c0 + 4))
         scaleM = 0;
     else
-        scaleM = (short)statement->getInt32(5);
-    if (statement->isNull(6))
+        scaleM = (short)statement->getInt32(c0 + 4);
+    if (statement->isNull(c0 + 5))
         charsetM = "";
     else
     {
-        std::string s = statement->getString(6);
+        std::string s = statement->getString(c0 + 5);
         charsetM = std2wxIdentifier(s, converter);
     }
     bool notNull = false;
-    if (!statement->isNull(8))
+    if (!statement->isNull(c0 + 7))
     {
-        notNull = statement->getBool(8);
+        notNull = statement->getBool(c0 + 7);
     }
     nullableM = !notNull;
-    hasDefaultM = !statement->isNull(9);
+    hasDefaultM = !statement->isNull(c0 + 8);
     if (hasDefaultM)
     {
-        readBlob(statement, 9, defaultM, converter);
+        readBlob(statement, c0 + 8, defaultM, converter);
         defaultM = trimDefaultValue(defaultM);
     }
     else
         defaultM = wxEmptyString;
 
-    if (statement->isNull(10))
+    if (statement->isNull(c0 + 9))
         collationM = wxEmptyString;
     else
     {
-        std::string s = statement->getString(10);
+        std::string s = statement->getString(c0 + 9);
         collationM = std2wxIdentifier(s, converter);
     }
-    readBlob(statement, 11, checkM, converter);
+    readBlob(statement, c0 + 10, checkM, converter);
 
     setPropertiesLoaded(true);
 }
@@ -513,6 +526,20 @@ DomainPtr DomainCollectionBase::getDomain(const wxString& name)
             domain->loadProperties(st1, converter);
         }
     }
+    return domain;
+}
+
+DomainPtr DomainCollectionBase::primeDomain(const wxString& name,
+    fr::IStatementPtr& statement, wxMBConv* converter, int firstColIndex)
+{
+    DomainPtr domain = findByName(name);
+    if (!domain)
+    {
+        SubjectLocker lock(this);
+        domain = insert(name);
+    }
+    if (!domain->propertiesLoaded() || domain->isSystem())
+        domain->loadPropertiesFromColumns(statement, converter, firstColIndex);
     return domain;
 }
 

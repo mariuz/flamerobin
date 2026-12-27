@@ -344,19 +344,16 @@ void Table::loadForeignKeys()
 
     fr::IStatementPtr& st1 = loader->getStatement(
         "select r.rdb$constraint_name, i.rdb$field_name, c.rdb$update_rule, "
-        " c.rdb$delete_rule, c.RDB$CONST_NAME_UQ, r.rdb$index_name "
-        "from rdb$relation_constraints r, rdb$index_segments i, rdb$ref_constraints c "
-        "where r.rdb$relation_name=? and r.rdb$index_name=i.rdb$index_name  "
-        "and r.rdb$constraint_name = c.rdb$constraint_name "
-        "and (r.rdb$constraint_type='FOREIGN KEY') order by 1, i.rdb$field_position"
-    );
-
-    fr::IStatementPtr& st2 = loader->getStatement(
-        "select r.rdb$relation_name, i.rdb$field_name"
-        " from rdb$relation_constraints r"
-        " join rdb$index_segments i on i.rdb$index_name = r.rdb$index_name "
-        " where r.rdb$constraint_name = ?"
-        " order by i.rdb$field_position "
+        " c.rdb$delete_rule, r2.rdb$relation_name, i2.rdb$field_name, r.rdb$index_name "
+        "from rdb$relation_constraints r "
+        "join rdb$index_segments i on r.rdb$index_name = i.rdb$index_name "
+        "join rdb$ref_constraints c on r.rdb$constraint_name = c.rdb$constraint_name "
+        "join rdb$relation_constraints r2 on r2.rdb$constraint_name = c.rdb$const_name_uq "
+        "join rdb$index_segments i2 on i2.rdb$index_name = r2.rdb$index_name "
+        " and i2.rdb$field_position = i.rdb$field_position "
+        "where r.rdb$relation_name = ? "
+        " and r.rdb$constraint_type = 'FOREIGN KEY' "
+        "order by 1, i.rdb$field_position"
     );
 
     st1->setString(0, wx2std(getName_(), conv));
@@ -364,20 +361,19 @@ void Table::loadForeignKeys()
     ForeignKey *fkp = 0;
     while (st1->fetch())
     {
-        std::string s = st1->getString(0);
-        wxString cname(std2wxIdentifier(s, conv));
-        s = st1->getString(1);
-        wxString fname(std2wxIdentifier(s, conv));
-        s = st1->getString(2);
-        wxString update_rule(std2wxIdentifier(s, conv));
-        s = st1->getString(3);
-        wxString delete_rule(std2wxIdentifier(s, conv));
-        std::string ref_constraint = st1->getString(4);
-        s = st1->getString(5);
-        wxString ixname(std2wxIdentifier(s, conv));
+        wxString cname(std2wxIdentifier(st1->getString(0), conv));
+        wxString fname(std2wxIdentifier(st1->getString(1), conv));
+        wxString update_rule(std2wxIdentifier(st1->getString(2), conv));
+        wxString delete_rule(std2wxIdentifier(st1->getString(3), conv));
+        wxString rtable(std2wxIdentifier(st1->getString(4), conv));
+        wxString rcol(std2wxIdentifier(st1->getString(5), conv));
+        wxString ixname(std2wxIdentifier(st1->getString(6), conv));
 
         if (fkp && fkp->getName_() == cname) // add column
+        {
             fkp->columnsM.push_back(fname);
+            fkp->referencedColumnsM.push_back(rcol);
+        }
         else
         {
             ForeignKey fk;
@@ -388,18 +384,9 @@ void Table::loadForeignKeys()
             fkp->updateActionM = update_rule;
             fkp->deleteActionM = delete_rule;
             fkp->indexNameM = ixname;
-
-            st2->setString(0, ref_constraint);
-            st2->execute();
-            std::string rtable;
-            while (st2->fetch())
-            {
-                rtable = st2->getString(0);
-                s = st2->getString(1);
-                fkp->referencedColumnsM.push_back(std2wxIdentifier(s, conv));
-            }
-            fkp->referencedTableM = std2wxIdentifier(rtable, conv);
+            fkp->referencedTableM = rtable;
             fkp->columnsM.push_back(fname);
+            fkp->referencedColumnsM.push_back(rcol);
         }
     }
     foreignKeysLoadedM = true;

@@ -45,6 +45,7 @@ public:
     };
 private:
     wxString relationNameM;
+    bool relationNameLoadedM = false;
     bool activeM;
     int positionM;
     wxString sourceM;
@@ -60,6 +61,7 @@ public:
     Trigger(NodeType type, DatabasePtr database, const wxString& name);
 
     void setActive(bool active);
+    void setRelationName(const wxString& relationName);
     bool getActive();
     bool isActive();
     wxString getFiringEvent();
