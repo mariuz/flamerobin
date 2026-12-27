@@ -378,6 +378,8 @@ public:
         const DataGridRowBuffer* buffer) const;
     virtual wxString getAsCachedString(
         const DataGridRowBuffer* buffer, Database* db) const;
+    virtual int compareValues(const DataGridRowBuffer* a,
+        const DataGridRowBuffer* b, Database* db) const;
     virtual void setFromString(DataGridRowBuffer* buffer,
         const wxString& source) = 0;
     virtual unsigned getBufferSize() = 0;
@@ -460,6 +462,8 @@ public:
         const CaseInsensitiveNeedle& needle) const;
     wxString getCachedFieldValue(const DataGridRowBuffer* buffer,
         unsigned col) const;
+    int compareCachedFieldValues(const DataGridRowBuffer* a,
+        const DataGridRowBuffer* b, unsigned col) const;
     wxString setFieldValue(unsigned row, unsigned col,
         const wxString& value, bool setNull = false);
     void importBlobFile(const wxString& filename, unsigned row, unsigned col,

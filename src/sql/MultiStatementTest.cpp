@@ -367,5 +367,83 @@ int main()
         ok = checkStr(s2.getSql(), " SELECT * FROM T3", "LATERAL: second SQL") && ok;
     }
 
+    // Test 25: incremental offsets match exact codepoint positions across
+    // multi-byte UTF-8, quotes, comments, and SET TERM
+    {
+        wxString script = wxString::FromUTF8(
+            "SELECT 'caf\xC3\xA9;1' -- \xC3\xA9;\nFROM t; "
+            "/* \xE2\x9C\x93 ; */ SELECT '\xF0\x9F\x94\xA5'; "
+            "SET TERM ^^; SELECT 1 ^^ SET TERM ; ^^ SELECT 2");
+        MultiStatement ms(script);
+
+        SingleStatement s1 = ms.getNextStatement();
+        ok = check(s1.isValid(), "utf8 offsets: s1 valid") && ok;
+        ok = check(ms.getStart() == 0, "utf8 offsets: s1 start") && ok;
+        ok = checkStr(script.Mid(ms.getStart(), ms.getEnd() - ms.getStart()),
+            s1.getSql(), "utf8 offsets: s1 slice matches") && ok;
+
+        SingleStatement s2 = ms.getNextStatement();
+        ok = check(s2.isValid(), "utf8 offsets: s2 valid") && ok;
+        ok = checkStr(script.Mid(ms.getStart(), ms.getEnd() - ms.getStart()),
+            s2.getSql(), "utf8 offsets: s2 slice matches") && ok;
+
+        SingleStatement s3 = ms.getNextStatement();
+        ok = check(s3.isValid(), "utf8 offsets: s3 valid after SET TERM") && ok;
+        ok = checkStr(script.Mid(ms.getStart(), ms.getEnd() - ms.getStart()),
+            s3.getSql(), "utf8 offsets: s3 slice matches") && ok;
+
+        SingleStatement s4 = ms.getNextStatement();
+        ok = check(s4.isValid(), "utf8 offsets: s4 valid after SET TERM reset") && ok;
+        ok = check(ms.getEnd() == static_cast<int>(script.length()),
+            "utf8 offsets: s4 end equals script length") && ok;
+        ok = checkStr(script.Mid(ms.getStart(), ms.getEnd() - ms.getStart()),
+            s4.getSql(), "utf8 offsets: s4 slice matches") && ok;
+
+        // Verify getStatementAt works even after reaching EOF
+        int offset = -1;
+        SingleStatement atS2 = ms.getStatementAt(ms.getStart() - 5, offset);
+        ok = check(atS2.isValid(), "utf8 offsets: getStatementAt after EOF valid") && ok;
+        ok = checkStr(script.Mid(offset, ms.getEnd() - offset),
+            atS2.getSql(), "utf8 offsets: getStatementAt slice matches") && ok;
+    }
+
+    // Test 26: large multi-statement script (2,000 statements) offset accuracy
+    {
+        wxString bigScript;
+        bigScript.Alloc(40000);
+        const int totalStmts = 2000;
+        for (int i = 0; i < totalStmts; ++i)
+            bigScript += wxString::Format("SELECT %d FROM RDB$DATABASE;\n", i);
+
+        MultiStatement ms(bigScript);
+        int count = 0;
+        int prevEnd = -1;
+        while (true)
+        {
+            SingleStatement s = ms.getNextStatement();
+            if (!s.isValid())
+                break;
+            if (s.isEmptyStatement())
+                continue;
+            const int st = ms.getStart();
+            const int en = ms.getEnd();
+            if (st < prevEnd || en < st
+                || bigScript.Mid(st, en - st) != s.getSql())
+            {
+                ok = check(false, "large script: offset mismatch") && ok;
+                break;
+            }
+            prevEnd = en;
+            ++count;
+        }
+        ok = check(count == totalStmts, "large script: parsed all 2000 statements") && ok;
+
+        int midOffset = -1;
+        int targetPos = static_cast<int>(bigScript.length() / 2);
+        SingleStatement mid = ms.getStatementAt(targetPos, midOffset);
+        ok = check(mid.isValid() && midOffset <= targetPos && ms.getEnd() >= targetPos,
+            "large script: getStatementAt midpoint matches") && ok;
+    }
+
     return ok ? 0 : 1;
 }

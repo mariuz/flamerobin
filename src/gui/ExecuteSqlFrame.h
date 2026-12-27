@@ -230,6 +230,7 @@ private:
     void OnSqlEditChanged(wxStyledTextEvent& event);        // update title
     void OnSqlEditStartDrag(wxStyledTextEvent& event);      // enable click&remove selection
     wxString keywordsM;     // text used for autocomplete
+    std::vector<wxString> sortedKeywordsM; // pre-sorted deduplicated autocomplete words
     void setKeywords();
     void buildMainMenu(CommandManager& cm);
     void buildToolbar(CommandManager& cm);

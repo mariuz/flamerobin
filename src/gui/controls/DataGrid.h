@@ -102,6 +102,7 @@ public:
     void saveAsExcel(const wxString& fileName);
     void saveAsMarkdown(const wxString& fileName);
 
+    void autoSizeColumnsSampled(int maxSampleRows = 200);
     void autofitRows();
     void refreshAndInvalidateAttributes();
 

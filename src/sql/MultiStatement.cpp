@@ -155,9 +155,10 @@ wxString SingleStatement::getSql() const
 
 //! MultiStatement class
 MultiStatement::MultiStatement(const wxString& sql, const wxString& terminator)
-    : sqlM(sql), terminatorM(terminator), atEndM(false)
+    : oldOffsetM(0), searchOffsetM(0), lastOffsetM(0),
+      atEndM(false), sqlM(sql), terminatorM(terminator)
 {
-    oldPosM = searchPosM = sqlM.begin();
+    oldPosM = searchPosM = lastPosM = sqlM.begin();
 }
 
 SingleStatement MultiStatement::getNextStatement()
@@ -170,7 +171,14 @@ SingleStatement MultiStatement::getNextStatement()
         interesting += *terminatorM.begin();
     wxString::const_iterator searchEnd = sqlM.end();
 
+    auto advanceSearchTo = [&](wxString::const_iterator nextPos)
+    {
+        searchOffsetM += static_cast<int>(nextPos - searchPosM);
+        searchPosM = nextPos;
+    };
+
     oldPosM = searchPosM;
+    oldOffsetM = searchOffsetM;
     while (true)
     {
         lastPosM = searchEnd;
@@ -178,6 +186,8 @@ SingleStatement MultiStatement::getNextStatement()
             interesting.begin(), interesting.end());
         if (p == searchEnd)
         {
+            lastOffsetM = searchOffsetM
+                + static_cast<int>(searchEnd - searchPosM);
             atEndM = true;
         }
         else
@@ -185,34 +195,43 @@ SingleStatement MultiStatement::getNextStatement()
             // scan over embedded quotes
             if (*p == '\'')
             {
-                searchPosM = std::find(p + 1, searchEnd, '\'');
-                if (searchPosM != searchEnd)
+                wxString::const_iterator next = std::find(p + 1, searchEnd, '\'');
+                if (next != searchEnd)
                 {
-                    ++searchPosM;
+                    ++next;
+                    advanceSearchTo(next);
                     continue;
                 }
+                advanceSearchTo(searchEnd);
+                lastOffsetM = searchOffsetM;
             }
             // scan over single-line comment
             else if (*p == '-' && p + 1 != searchEnd && *(p + 1) == '-')
             {
-                searchPosM = std::find(p + 2, searchEnd, '\n');
-                if (searchPosM != searchEnd)
+                wxString::const_iterator next = std::find(p + 2, searchEnd, '\n');
+                if (next != searchEnd)
                 {
-                    ++searchPosM;
+                    ++next;
+                    advanceSearchTo(next);
                     continue;
                 }
+                advanceSearchTo(searchEnd);
+                lastOffsetM = searchOffsetM;
             }
             // scan over multi-line comment
             else if (*p == '/' && p + 1 != searchEnd && *(p + 1) == '*')
             {
                 wxString commentEnd("*/");
-                searchPosM = std::search(p + 2, searchEnd, commentEnd.begin(),
-                    commentEnd.end());
-                if (searchPosM != searchEnd)
+                wxString::const_iterator next = std::search(p + 2, searchEnd,
+                    commentEnd.begin(), commentEnd.end());
+                if (next != searchEnd)
                 {
-                    searchPosM += commentEnd.size();
+                    next += commentEnd.size();
+                    advanceSearchTo(next);
                     continue;
                 }
+                advanceSearchTo(searchEnd);
+                lastOffsetM = searchOffsetM;
             }
             // ignore partial matches with terminator
             else
@@ -228,11 +247,12 @@ SingleStatement MultiStatement::getNextStatement()
                 }
                 if (p1 != terminatorM.end())
                 {
-                    searchPosM = p + 1;
+                    advanceSearchTo(p + 1);
                     continue;
                 }
                 lastPosM = p;
-                searchPosM = p + terminatorM.size();
+                lastOffsetM = searchOffsetM + static_cast<int>(p - searchPosM);
+                advanceSearchTo(p2);
             }
             if (searchPosM == searchEnd)
                 atEndM = true;
@@ -253,6 +273,7 @@ SingleStatement MultiStatement::getNextStatement()
             interesting = "'/-";
             interesting += *terminatorM.begin();
             oldPosM = searchPosM;
+            oldOffsetM = searchOffsetM;
             continue;
         }
         return ss;
@@ -261,13 +282,15 @@ SingleStatement MultiStatement::getNextStatement()
 
 SingleStatement MultiStatement::getStatementAt(int position, int& offset)
 {
-    oldPosM = searchPosM = sqlM.begin();
+    oldPosM = searchPosM = lastPosM = sqlM.begin();
+    oldOffsetM = searchOffsetM = lastOffsetM = 0;
+    atEndM = false;
     while (true)
     {
         SingleStatement s = getNextStatement();
-        if (!s.isValid() || lastPosM - sqlM.begin() >= position)
+        if (!s.isValid() || lastOffsetM >= position)
         {
-            offset = oldPosM - sqlM.begin();
+            offset = oldOffsetM;
             return s;
         }
     }
@@ -285,11 +308,11 @@ wxString MultiStatement::getTerminator() const
 
 int MultiStatement::getStart() const
 {
-    return oldPosM - sqlM.begin();
+    return oldOffsetM;
 }
 
 int MultiStatement::getEnd() const
 {
-    return lastPosM - sqlM.begin();
+    return lastOffsetM;
 }
 

@@ -37,6 +37,7 @@
 
 #include <algorithm>
 #include <bitset>
+#include <cmath>
 #include <string>
 
 #include "core/FRError.h"
@@ -552,6 +553,24 @@ wxString ResultsetColumnDef::getAsCachedString(
         const_cast<DataGridRowBuffer*>(buffer), db);
 }
 
+int ResultsetColumnDef::compareValues(const DataGridRowBuffer* a,
+    const DataGridRowBuffer* b, Database* db) const
+{
+    wxString valA = getAsCachedString(a, db);
+    wxString valB = getAsCachedString(b, db);
+
+    double numA = 0, numB = 0;
+    if (valA.ToDouble(&numA) && valB.ToDouble(&numB))
+    {
+        if (numA < numB)
+            return -1;
+        if (numA > numB)
+            return 1;
+        return 0;
+    }
+    return valA.CmpNoCase(valB);
+}
+
 // needed to avoid strange date&time formatting if such column is PK/UNQ
 wxString ResultsetColumnDef::getAsFirebirdString(DataGridRowBuffer* buffer)
 {
@@ -638,6 +657,8 @@ public:
     IntegerColumnDef(const wxString& name, unsigned offset, bool readOnly,
         bool nullable, short scale);
     virtual wxString getAsString(DataGridRowBuffer* buffer, Database* db);
+    virtual int compareValues(const DataGridRowBuffer* a,
+        const DataGridRowBuffer* b, Database* db) const override;
     virtual unsigned getBufferSize();
     virtual bool isNumeric();
     virtual void setValue(DataGridRowBuffer* buffer, unsigned col,
@@ -647,6 +668,15 @@ public:
     virtual void setFromString(DataGridRowBuffer* buffer,
         const wxString& source);
 };
+
+int IntegerColumnDef::compareValues(const DataGridRowBuffer* a,
+    const DataGridRowBuffer* b, Database*) const
+{
+    int va = 0, vb = 0;
+    a->getValue(offsetM, va);
+    b->getValue(offsetM, vb);
+    return (va < vb) ? -1 : ((va > vb) ? 1 : 0);
+}
 
 IntegerColumnDef::IntegerColumnDef(const wxString& name, unsigned offset,
     bool readOnly, bool nullable, short scale)
@@ -750,6 +780,8 @@ public:
     Int64ColumnDef(const wxString& name, unsigned offset, bool readOnly,
         bool nullable, short scale);
     virtual wxString getAsString(DataGridRowBuffer* buffer, Database* db);
+    virtual int compareValues(const DataGridRowBuffer* a,
+        const DataGridRowBuffer* b, Database* db) const override;
     virtual unsigned getBufferSize();
     virtual bool isNumeric();
     virtual void setValue(DataGridRowBuffer* buffer, unsigned col,
@@ -759,6 +791,15 @@ public:
     virtual void setFromString(DataGridRowBuffer* buffer,
         const wxString& source);
 };
+
+int Int64ColumnDef::compareValues(const DataGridRowBuffer* a,
+    const DataGridRowBuffer* b, Database*) const
+{
+    int64_t va = 0, vb = 0;
+    a->getValue(offsetM, va);
+    b->getValue(offsetM, vb);
+    return (va < vb) ? -1 : ((va > vb) ? 1 : 0);
+}
 
 Int64ColumnDef::Int64ColumnDef(const wxString& name, unsigned offset,
     bool readOnly, bool nullable, short scale)
@@ -870,6 +911,8 @@ public:
     Int128ColumnDef(const wxString& name, unsigned offset, bool readOnly,
         bool nullable, short scale);
     virtual wxString getAsString(DataGridRowBuffer* buffer, Database* db);
+    virtual int compareValues(const DataGridRowBuffer* a,
+        const DataGridRowBuffer* b, Database* db) const override;
     virtual unsigned getBufferSize();
     virtual bool isNumeric();
     virtual void setValue(DataGridRowBuffer* buffer, unsigned col,
@@ -879,6 +922,15 @@ public:
     virtual void setFromString(DataGridRowBuffer* buffer,
         const wxString& source);
 };
+
+int Int128ColumnDef::compareValues(const DataGridRowBuffer* a,
+    const DataGridRowBuffer* b, Database*) const
+{
+    int128_t va = 0, vb = 0;
+    a->getValue(offsetM, va);
+    b->getValue(offsetM, vb);
+    return (va < vb) ? -1 : ((va > vb) ? 1 : 0);
+}
 
 Int128ColumnDef::Int128ColumnDef(const wxString& name, unsigned offset,
     bool readOnly, bool nullable, short scale)
@@ -1088,6 +1140,8 @@ public:
         bool nullable);
     virtual wxString getAsFirebirdString(DataGridRowBuffer* buffer);
     virtual wxString getAsString(DataGridRowBuffer* buffer, Database* db);
+    virtual int compareValues(const DataGridRowBuffer* a,
+        const DataGridRowBuffer* b, Database* db) const override;
     virtual unsigned getBufferSize();
     virtual void setValue(DataGridRowBuffer* buffer, unsigned col,
         const IBPP::Statement& statement, wxMBConv* converter, Database* db);
@@ -1096,6 +1150,15 @@ public:
     virtual void setFromString(DataGridRowBuffer* buffer,
         const wxString& source);
 };
+
+int DateColumnDef::compareValues(const DataGridRowBuffer* a,
+    const DataGridRowBuffer* b, Database*) const
+{
+    int va = 0, vb = 0;
+    a->getValue(offsetM, va);
+    b->getValue(offsetM, vb);
+    return (va < vb) ? -1 : ((va > vb) ? 1 : 0);
+}
 
 DateColumnDef::DateColumnDef(const wxString& name, unsigned offset,
     bool readOnly, bool nullable)
@@ -1197,6 +1260,8 @@ public:
         bool nullable, bool withTimezone);
     virtual wxString getAsFirebirdString(DataGridRowBuffer* buffer);
     virtual wxString getAsString(DataGridRowBuffer* buffer, Database* db);
+    virtual int compareValues(const DataGridRowBuffer* a,
+        const DataGridRowBuffer* b, Database* db) const override;
     virtual unsigned getBufferSize();
     virtual void setValue(DataGridRowBuffer* buffer, unsigned col,
         const IBPP::Statement& statement, wxMBConv* converter, Database* db);
@@ -1205,6 +1270,15 @@ public:
     virtual void setFromString(DataGridRowBuffer* buffer,
         const wxString& source);
 };
+
+int TimeColumnDef::compareValues(const DataGridRowBuffer* a,
+    const DataGridRowBuffer* b, Database*) const
+{
+    int va = 0, vb = 0;
+    a->getValue(offsetM, va);
+    b->getValue(offsetM, vb);
+    return (va < vb) ? -1 : ((va > vb) ? 1 : 0);
+}
 
 TimeColumnDef::TimeColumnDef(const wxString& name, unsigned offset,
     bool readOnly, bool nullable, bool withTimezone)
@@ -1350,6 +1424,8 @@ public:
         bool nullable, bool withTimezone);
     virtual wxString getAsFirebirdString(DataGridRowBuffer* buffer);
     virtual wxString getAsString(DataGridRowBuffer* buffer, Database* db);
+    virtual int compareValues(const DataGridRowBuffer* a,
+        const DataGridRowBuffer* b, Database* db) const override;
     virtual unsigned getBufferSize();
     virtual void setValue(DataGridRowBuffer* buffer, unsigned col,
         const IBPP::Statement& statement, wxMBConv* converter, Database* db);
@@ -1358,6 +1434,20 @@ public:
     virtual void setFromString(DataGridRowBuffer* buffer,
         const wxString& source);
 };
+
+int TimestampColumnDef::compareValues(const DataGridRowBuffer* a,
+    const DataGridRowBuffer* b, Database*) const
+{
+    int da = 0, dbVal = 0;
+    a->getValue(offsetM, da);
+    b->getValue(offsetM, dbVal);
+    if (da != dbVal)
+        return (da < dbVal) ? -1 : 1;
+    int ta = 0, tb = 0;
+    a->getValue(offsetM + sizeof(int), ta);
+    b->getValue(offsetM + sizeof(int), tb);
+    return (ta < tb) ? -1 : ((ta > tb) ? 1 : 0);
+}
 
 TimestampColumnDef::TimestampColumnDef(const wxString& name, unsigned offset,
     bool readOnly, bool nullable, bool withTimezone)
@@ -1527,6 +1617,8 @@ public:
     FloatColumnDef(const wxString& name, unsigned offset, bool readOnly,
         bool nullable);
     virtual wxString getAsString(DataGridRowBuffer* buffer, Database* db);
+    virtual int compareValues(const DataGridRowBuffer* a,
+        const DataGridRowBuffer* b, Database* db) const override;
     virtual unsigned getBufferSize();
     virtual bool isNumeric();
     virtual void setValue(DataGridRowBuffer* buffer, unsigned col,
@@ -1536,6 +1628,21 @@ public:
     virtual void setFromString(DataGridRowBuffer* buffer,
         const wxString& source);
 };
+
+int FloatColumnDef::compareValues(const DataGridRowBuffer* a,
+    const DataGridRowBuffer* b, Database*) const
+{
+    float va = 0.0f, vb = 0.0f;
+    a->getValue(offsetM, va);
+    b->getValue(offsetM, vb);
+    const bool nanA = std::isnan(va);
+    const bool nanB = std::isnan(vb);
+    if (nanA || nanB)
+        return (nanA == nanB) ? 0 : (nanA ? 1 : -1);
+    if (va < vb) return -1;
+    if (va > vb) return 1;
+    return 0;
+}
 
 FloatColumnDef::FloatColumnDef(const wxString& name, unsigned offset,
         bool readOnly, bool nullable)
@@ -1600,6 +1707,8 @@ public:
     DoubleColumnDef(const wxString& name, unsigned offset, bool readOnly,
         bool nullable, short scale);
     virtual wxString getAsString(DataGridRowBuffer* buffer, Database* db);
+    virtual int compareValues(const DataGridRowBuffer* a,
+        const DataGridRowBuffer* b, Database* db) const override;
     virtual unsigned getBufferSize();
     virtual bool isNumeric();
     virtual void setValue(DataGridRowBuffer* buffer, unsigned col,
@@ -1609,6 +1718,21 @@ public:
     virtual void setFromString(DataGridRowBuffer* buffer,
         const wxString& source);
 };
+
+int DoubleColumnDef::compareValues(const DataGridRowBuffer* a,
+    const DataGridRowBuffer* b, Database*) const
+{
+    double va = 0.0, vb = 0.0;
+    a->getValue(offsetM, va);
+    b->getValue(offsetM, vb);
+    const bool nanA = std::isnan(va);
+    const bool nanB = std::isnan(vb);
+    if (nanA || nanB)
+        return (nanA == nanB) ? 0 : (nanA ? 1 : -1);
+    if (va < vb) return -1;
+    if (va > vb) return 1;
+    return 0;
+}
 
 DoubleColumnDef::DoubleColumnDef(const wxString& name, unsigned offset,
         bool readOnly, bool nullable, short scale)
@@ -2021,6 +2145,8 @@ public:
         const DataGridRowBuffer* buffer) const override;
     virtual wxString getAsCachedString(
         const DataGridRowBuffer* buffer, Database* db) const override;
+    virtual int compareValues(const DataGridRowBuffer* a,
+        const DataGridRowBuffer* b, Database* db) const override;
     virtual unsigned getBufferSize();
     virtual void setValue(DataGridRowBuffer* buffer, unsigned col,
         const IBPP::Statement& statement, wxMBConv* converter, Database* db);
@@ -2069,6 +2195,12 @@ wxString StringColumnDef::getAsCachedString(
 {
     wxASSERT(buffer);
     return buffer->getStringRef(indexM);
+}
+
+int StringColumnDef::compareValues(const DataGridRowBuffer* a,
+    const DataGridRowBuffer* b, Database*) const
+{
+    return a->getStringRef(indexM).CmpNoCase(b->getStringRef(indexM));
 }
 
 void StringColumnDef::setFromString(DataGridRowBuffer* buffer,
@@ -2824,6 +2956,14 @@ wxString DataGridRows::getCachedFieldValue(const DataGridRowBuffer* buffer,
         return wxEmptyString;
     }
     return columnDefsM[col]->getAsCachedString(buffer, databaseM);
+}
+
+int DataGridRows::compareCachedFieldValues(const DataGridRowBuffer* a,
+    const DataGridRowBuffer* b, unsigned col) const
+{
+    if (!a || !b || col >= columnDefsM.size())
+        return 0;
+    return columnDefsM[col]->compareValues(a, b, databaseM);
 }
 
 bool DataGridRows::isFieldNull(unsigned row, unsigned col)
