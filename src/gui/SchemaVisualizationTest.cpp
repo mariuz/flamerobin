@@ -55,23 +55,34 @@ int main(int argc, char** argv)
     std::cout << "Test 1: HTML template is not empty..." << std::endl;
     ok = check(!html.IsEmpty(), "HTML template is not empty") && ok;
 
-    // Test 2: Contains correct script type
-    std::cout << "Test 2: Contains text/babel..." << std::endl;
-    ok = check(html.Contains("type=\"text/babel\""), "HTML contains type=\"text/babel\"") && ok;
+    // Test 2: the page holds the schema, so it must load nothing from outside
+    std::cout << "Test 2: No external resources and strict CSP..." << std::endl;
+    ok = check(!html.Contains("https://"), "HTML has no https:// reference") && ok;
+    ok = check(!html.Contains("<script src"), "HTML loads no script file") && ok;
+    ok = check(!html.Contains("<link"), "HTML loads no linked resource") && ok;
+    ok = check(html.Contains("Content-Security-Policy") &&
+        html.Contains("default-src 'none'"),
+        "HTML enforces offline Content-Security-Policy") && ok;
 
-    // Test 3: Does NOT contain data-type="module" (prevents file:// CORS security errors)
-    std::cout << "Test 3: Does NOT contain data-type=\"module\"..." << std::endl;
-    ok = check(!html.Contains("data-type=\"module\""), "HTML does not contain data-type=\"module\"") && ok;
+    // Test 3: a name cannot end the script element or break JS literals
+    std::cout << "Test 3: Markup and line separators in names are escaped..." << std::endl;
+    const wxString dangerous = wxString::FromUTF8("\"</script><!--\xE2\x80\xA8\xE2\x80\xA9\"");
+    const wxString escapedHtml = fr::getSchemaHtmlTemplate(dangerous);
+    ok = check(!escapedHtml.Contains("\"</script>") && !escapedHtml.Contains("<!--"),
+        "HTML escapes </script> and <!-- in the JSON") && ok;
+    ok = check(escapedHtml.Contains("\\u2028") && escapedHtml.Contains("\\u2029"),
+        "HTML escapes U+2028 and U+2029 in the JSON") && ok;
 
-    // Test 4: Contains classic runtime preset registration and data-presets attribute
-    std::cout << "Test 4: Contains classic runtime preset registration..." << std::endl;
-    ok = check(html.Contains("Babel.registerPreset(\"react-classic\""), "HTML contains Babel.registerPreset(\"react-classic\")") && ok;
-    ok = check(html.Contains("data-presets=\"react-classic\""), "HTML contains data-presets=\"react-classic\"") && ok;
+    // Test 4: Specificity beats PrintableHtmlWindow's injected html, body !important rules
+    std::cout << "Test 4: Canvas CSS overrides PrintableHtmlWindow padding..." << std::endl;
+    ok = check(html.Contains("html#viz-html, body#viz-body") &&
+        html.Contains("padding:0 !important"),
+        "HTML scopes full-bleed canvas styles with ID specificity + !important") && ok;
 
-    // Test 5: Contains comment directives for classic runtime
-    std::cout << "Test 5: Contains jsxRuntime classic comments..." << std::endl;
-    ok = check(html.Contains("@jsxRuntime classic"), "HTML contains @jsxRuntime classic comment") && ok;
-    ok = check(html.Contains("@jsx React.createElement"), "HTML contains @jsx React.createElement comment") && ok;
+    // Test 5: Search filter hides SVG connector paths for hidden tables
+    std::cout << "Test 5: Search filter updates SVG connections..." << std::endl;
+    ok = check(html.Contains("c.path.style.display = (visible.has(c.src) && visible.has(c.ref))"),
+        "HTML hides relationship lines when an endpoint table is filtered out") && ok;
 
     // Test 6: Contains the embedded dummy JSON
     std::cout << "Test 6: Contains embedded JSON schema..." << std::endl;
