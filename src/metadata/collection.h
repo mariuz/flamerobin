@@ -25,9 +25,11 @@
 #define FR_COLLECTION_H
 
 #include <algorithm>
-#include <iterator>
-#include <vector>
 #include <functional>
+#include <iterator>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 #include "metadata/database.h"
 
@@ -86,6 +88,25 @@ public:
     typedef typename CollectionType::const_iterator const_iterator;
 private:
     CollectionType itemsM;
+    std::unordered_map<std::string, ItemType> nameIndexM;
+
+    static std::string makeIndexKey(const wxString& name)
+    {
+        return Identifier(name).get().utf8_string();
+    }
+
+    static std::string makeItemKey(const ItemType& item)
+    {
+        return item->getIdentifier().get().utf8_string();
+    }
+
+    void rebuildNameIndex()
+    {
+        nameIndexM.clear();
+        nameIndexM.reserve(itemsM.size());
+        for (const ItemType& item : itemsM)
+            nameIndexM[makeItemKey(item)] = item;
+    }
 
     iterator getPosition(const wxString& name)
     {
@@ -121,11 +142,14 @@ public:
     // order of item names, and returns pointer to it
     ItemType insert(const wxString& name)
     {
-        iterator pos = std::find_if(itemsM.begin(), itemsM.end(),
-            InsertionPosByName(name));
+        iterator pos = std::upper_bound(itemsM.begin(), itemsM.end(), name,
+            [](const wxString& lhs, const ItemType& rhs) {
+                return rhs->getName_() > lhs;
+            });
         ItemType item(new T(getDatabase(), name));
         initializeLockCount(item, getLockCount());
         itemsM.insert(pos, item);
+        nameIndexM[makeItemKey(item)] = item;
         notifyObservers();
         return item;
     }
@@ -139,6 +163,7 @@ public:
             FindByAddress(item));
         if (pos != itemsM.end())
         {
+            nameIndexM.erase(makeItemKey(*pos));
             itemsM.erase(pos);
             notifyObservers();
         }
@@ -146,9 +171,13 @@ public:
 
     void insertItem(ItemType item)
     {
-        iterator pos = std::find_if(itemsM.begin(), itemsM.end(),
-            InsertionPosByName(item->getName_()));
+        const wxString& itemName = item->getName_();
+        iterator pos = std::upper_bound(itemsM.begin(), itemsM.end(), itemName,
+            [](const wxString& lhs, const ItemType& rhs) {
+                return rhs->getName_() > lhs;
+            });
         itemsM.insert(pos, item);
+        nameIndexM[makeItemKey(item)] = item;
         notifyObservers();
     }
 
@@ -156,20 +185,20 @@ public:
     {
         DatabasePtr database = getDatabase();
         CollectionType newItems;
+        newItems.reserve(names.size());
         for (size_t i = 0; i < names.size(); ++i)
         {
-            wxString itemName(names[i]);
-            iterator oldPos = getPosition(itemName);
-            if (oldPos == itemsM.end())
+            ItemType existing = findByName(names[i]);
+            if (!existing)
             {
-               ItemType item(new T(database, names[i]));
+                ItemType item(new T(database, names[i]));
                 newItems.push_back(item);
                 initializeLockCount(item, getLockCount());
             }
             else
-                newItems.push_back(*oldPos);
+                newItems.push_back(existing);
         }
-        setItems(newItems);
+        setItems(std::move(newItems));
     }
 
     void setInactiveItems(wxArrayString names)
@@ -187,7 +216,8 @@ public:
     {
         if (itemsM != items)
         {
-            itemsM = items;
+            itemsM = std::move(items);
+            rebuildNameIndex();
             notifyObservers();
         }
         setChildrenLoaded(true);
@@ -217,14 +247,15 @@ public:
         if (!itemsM.empty())
         {
             itemsM.clear();
+            nameIndexM.clear();
             notifyObservers();
         }
     };
 
     ItemType findByName(const wxString& name)
     {
-        iterator it = getPosition(name);
-        return (it != itemsM.end()) ? (*it) : ItemType();
+        auto it = nameIndexM.find(makeIndexKey(name));
+        return (it != nameIndexM.end()) ? it->second : ItemType();
     };
 
     ItemType findByMetadataId(const int id)
