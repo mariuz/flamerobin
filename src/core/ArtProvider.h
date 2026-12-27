@@ -24,6 +24,8 @@
 #ifndef FR_ARTPROVIDER_H
 #define FR_ARTPROVIDER_H
 
+#include <map>
+#include <tuple>
 #include <wx/artprov.h>
 
 #define ART_FlameRobin              wxART_MAKE_ART_ID(ART_FlameRobin)
@@ -113,9 +115,32 @@
 class ArtProvider : public wxArtProvider
 {
 private:
-    wxBitmap loadBitmapFromFile(const wxArtID& id, wxSize size);
+    struct BundleCacheKey
+    {
+        wxString id;
+        int width;
+        int height;
+        bool isDarkMode;
+        bool useClassic;
+        wxString imagesPath;
+
+        bool operator<(const BundleCacheKey& other) const
+        {
+            return std::tie(id, width, height, isDarkMode, useClassic, imagesPath)
+                < std::tie(other.id, other.width, other.height,
+                    other.isDarkMode, other.useClassic, other.imagesPath);
+        }
+    };
+
+    std::map<BundleCacheKey, wxBitmapBundle> bundleCacheM;
+    std::map<wxString, bool> hasRasterFilesCacheM;
+
+    bool directoryHasRasterFiles(const wxString& imagesPath);
+    wxBitmap loadBitmapFromFile(const wxArtID& id, wxSize size,
+        const wxString& imagesPath);
     wxBitmapBundle loadBitmapBundleFromFile(const wxArtID& id,
-        const wxSize& defaultSize);
+        const wxSize& defaultSize, const wxString& imagesPath,
+        bool useClassic, bool isDarkMode);
 protected:
     virtual wxBitmap CreateBitmap(const wxArtID& id, const wxArtClient& client,
         const wxSize& size) override;

@@ -93,18 +93,47 @@ bool testArtProviderBundleSizes()
         embeddedExplicit.GetDefaultSize() == wxSize(28, 28),
         "embedded SVG bundle honours explicit requested size") && ok;
 
+    // Different wxArtClient bypasses wxArtProvider's internal (client, id, size)
+    // cache and exercises ArtProvider's own bundle cache directly.
+    const wxBitmapBundle embeddedCrossClient =
+        wxArtProvider::GetBitmapBundle(ART_Table, wxART_MENU, wxSize(28, 28));
+    ok = check(embeddedCrossClient.IsSameAs(embeddedExplicit),
+        "ArtProvider cache reuses bundle across different wxArtClient values") && ok;
+
     const wxBitmapBundle embeddedToolbar =
         wxArtProvider::GetBitmapBundle(ART_Table, wxART_TOOLBAR);
     ok = check(embeddedToolbar.IsOk(),
         "embedded SVG toolbar bundle is valid") && ok;
 
     // 2. Installed SVG file path (share/flamerobin/images/svg/table.svg exists)
+    // Use wxART_FRAME_ICON / wxART_BUTTON so wxArtProvider's internal cache
+    // doesn't return the emptyHome entry cached under wxART_OTHER.
     config().setHomePath(fileHome);
     const wxBitmapBundle fileExplicit =
-        wxArtProvider::GetBitmapBundle(ART_Table, wxART_OTHER, wxSize(28, 28));
+        wxArtProvider::GetBitmapBundle(ART_Table, wxART_FRAME_ICON, wxSize(28, 28));
     ok = check(fileExplicit.IsOk() &&
         fileExplicit.GetDefaultSize() == wxSize(28, 28),
         "installed SVG file bundle honours explicit requested size") && ok;
+
+    ok = check(!fileExplicit.IsSameAs(embeddedExplicit),
+        "changing homePath partitions ArtProvider bundle cache key") && ok;
+
+    const wxBitmapBundle fileCrossClient =
+        wxArtProvider::GetBitmapBundle(ART_Table, wxART_BUTTON, wxSize(28, 28));
+    ok = check(fileCrossClient.IsSameAs(fileExplicit),
+        "ArtProvider cache hits for file-backed bundle across wxArtClient values") && ok;
+
+    const wxBitmapBundle fileDifferentSize =
+        wxArtProvider::GetBitmapBundle(ART_Table, wxART_FRAME_ICON, wxSize(20, 20));
+    ok = check(fileDifferentSize.IsOk() &&
+        fileDifferentSize.GetDefaultSize() == wxSize(20, 20) &&
+        !fileDifferentSize.IsSameAs(fileExplicit),
+        "different requested size gets distinct cached bundle") && ok;
+
+    const wxBitmapBundle pkfkBundle =
+        wxArtProvider::GetBitmapBundle(ART_PrimaryAndForeignKey, wxART_OTHER, wxSize(16, 16));
+    ok = check(pkfkBundle.IsOk() && pkfkBundle.GetDefaultSize() == wxSize(16, 16),
+        "embedded SVG lookup map resolves ART_PrimaryAndForeignKey") && ok;
 
     const wxBitmapBundle fileToolbar =
         wxArtProvider::GetBitmapBundle(ART_Table, wxART_TOOLBAR);
