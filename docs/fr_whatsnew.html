@@ -9,6 +9,23 @@
 http://www.flamerobin.org/bugs.php or https://github.com/mariuz/flamerobin/issues</font><br>
 <br><br>
 <!-- *********************** section starts here ************************ -->
+<font size=+2>Changes in FlameRobin 26.12.23</font><br>
+<br><br>
+
+<font size=+1 color="#AA0000"><B>Performance Improvements</B></font><br>
+<br>
+- <b>DAL Info Caching &amp; SQL Parameter Fast-Path (#899)</b>: Cached attachment-immutable Firebird metadata (SQL dialect, ODS version, server version) once per connection instead of querying the server on every transaction start and statement prepare, and fast-pathed SQL parameter preprocessing when no parameter markers are present.<br>
+- <b>Faster Startup &amp; Icon Caching (#900)</b>: Cached resolved <code>ArtProvider</code> SVG/bitmap bundles and icon directory lookups (eliminating ~1,500 redundant filesystem checks at startup), avoided building <code>DBHTreeImages</code> twice, and skipped redundant startup config disk flushes.<br>
+- <b>DataGrid Paint, Selection, Native Sorting &amp; Sampled Autofit (#901, #907)</b>: Cached DataGrid display settings, theme colours, and virtual BLOB column checks on the paint hot path; replaced full-grid scans in auto-sum and clipboard exports with direct selection-geometry iteration; added native binary column sorting (exact <code>INT64</code>/<code>INT128</code>, chronological <code>DATE</code>/<code>TIME</code>/<code>TIMESTAMP</code>, and NaN-safe floats/doubles without per-comparison string conversion); and bounded column autofit to the first 200 rows plus the visible viewport.<br>
+- <b>SQL Editor Responsiveness, Autocomplete &amp; Multi-Statement Parsing (#902, #907)</b>: Debounced and viewport-bounded word occurrence highlighting, replaced per-keystroke <code>wxSafeYield()</code> with Scintilla <code>Colourise()</code>, disabled unbounded undo buffers on stats/log controls, throttled log view flushes, pre-sorted SQL autocomplete identifiers for O(log K) prefix lookups and O(K+C) merges, and switched <code>MultiStatement</code> offset tracking from O(M&times;N) to O(N).<br>
+- <b>Template &amp; HTML Property Page Caching (#903)</b>: Short-circuited untaken template conditional branches in <code>TemplateProcessor</code> and cached Base64-encoded SVG icons with single-pass HTML head injection in <code>PrintableHtmlWindow</code>.<br>
+- <b>Eliminated N+1 Metadata Queries &amp; Reused Prepared Metadata Statements (#904, #905)</b>: Joined <code>RDB$FIELDS</code> directly in relation/procedure child loading, collapsed foreign-key and rebuild-SQL scans into single queries, preloaded trigger relation names and index collections in one pass, decoupled <code>MON$TRANSACTIONS</code> from scalar database info queries, and reused prepared <code>MetadataLoader</code> statements across transaction commits with an O(1) LRU cache.<br>
+- <b>O(N) Metadata Collections, Observer Dispatch &amp; Debounced Tree Search (#906)</b>: Added O(1) hash-map indexing to <code>Subject</code> and <code>MetadataCollection</code>, removed duplicate visitor updates on new tree nodes, and debounced main database tree search by 150 ms.<br>
+<br><br>
+
+<!-- ***************************** section ends here ******************* -->
+
+<!-- *********************** section starts here ************************ -->
 <font size=+2>Changes in FlameRobin 26.12.22</font><br>
 <br><br>
 
