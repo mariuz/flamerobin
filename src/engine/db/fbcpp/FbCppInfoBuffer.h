@@ -120,6 +120,62 @@ std::vector<unsigned char> queryInfoBuffer(
     }
 }
 
+// Parses a Firebird IAttachment::getInfo() response containing any subset of
+// isc_info_db_sql_dialect, isc_info_ods_version, and isc_info_version in a
+// single pass without reading past `buf`.
+inline bool parseAttachmentInfoBuffer(
+    std::span<const unsigned char> buf,
+    int& outDialect,
+    int& outOdsVersion,
+    std::string& outEngineVersion)
+{
+    bool parsedAny = false;
+    const unsigned char* p = buf.data();
+    const unsigned char* const end = p + buf.size();
+
+    while (p < end)
+    {
+        const unsigned char item = *p++;
+        if (item == isc_info_end || item == 0)
+            break;
+        if (item == isc_info_truncated || item == isc_info_error)
+            break;
+        if (end - p < 2)
+            break;
+
+        const uint32_t len = readUInt16LE(p);
+        p += 2;
+        if (static_cast<size_t>(end - p) < len)
+            break;
+
+        switch (item)
+        {
+            case isc_info_db_sql_dialect:
+                if (len == 1 || len == 2 || len == 4)
+                {
+                    outDialect = clampToInt(readVarIntLE(p, len));
+                    parsedAny = true;
+                }
+                break;
+            case isc_info_ods_version:
+                if (len == 1 || len == 2 || len == 4)
+                {
+                    outOdsVersion = clampToInt(readVarIntLE(p, len));
+                    parsedAny = true;
+                }
+                break;
+            case isc_info_version:
+                outEngineVersion.assign(reinterpret_cast<const char*>(p), len);
+                parsedAny = true;
+                break;
+            default:
+                break;
+        }
+        p += len;
+    }
+    return parsedAny;
+}
+
 template <typename ItemCallback>
 void parseScalarItems(std::span<const unsigned char> buf, ItemCallback&& onItem)
 {
