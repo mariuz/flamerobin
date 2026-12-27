@@ -1272,6 +1272,8 @@ void Database::create(int pagesize, int dialect, const wxString& owner,
 
 void Database::drop()
 {
+    if (metadataLoaderM)
+        metadataLoaderM->releaseStatements();
     databaseDAL_M->drop();
     setDisconnected();
 }
@@ -1981,6 +1983,8 @@ void Database::disconnect()
 {
     if (connectedM)
     {
+        if (metadataLoaderM)
+            metadataLoaderM->releaseStatements();
         databaseDAL_M->disconnect();
         setDisconnected();
     }
@@ -2034,7 +2038,7 @@ bool Database::isConnected() const
 MetadataLoader* Database::getMetadataLoader()
 {
     if (metadataLoaderM == 0)
-        metadataLoaderM = new MetadataLoader(*this, 8);
+        metadataLoaderM = new MetadataLoader(*this, 32);
     return metadataLoaderM;
 }
 

@@ -875,6 +875,85 @@ bool testLiveManyTablesExecuteBlockRollbackAndCounts()
     return ok;
 }
 
+bool testLiveStatementRebindAcrossTransactions()
+{
+    const char* envServer = std::getenv("IBPP_TEST_SERVER");
+    const std::string serverName = envServer ? envServer : "";
+    if (serverName.empty())
+        return true;
+
+    std::cout << "Running live Firebird FbCppStatement::rebindTransaction test...\n";
+    bool ok = true;
+    const std::string dbPath = fr_test::getTestDbPath("tier2_rebind_stmt");
+    const std::string fullConn = serverName + ":" + dbPath;
+
+    auto db = fr::DatabaseFactory::createDatabase(fr::DatabaseBackend::FbCpp);
+    db->setConnectionString(fullConn);
+    db->setCredentials("SYSDBA", "masterkey");
+    db->setCharset("UTF8");
+    try
+    {
+        db->create(8192, 3);
+        // create() already attaches the database; test directly on this attachment.
+
+        // Prepare in tx1, execute, fetch, commit tx1
+        auto tr1 = db->createTransaction();
+        tr1->setAccessMode(fr::TransactionAccessMode::Read);
+        tr1->setIsolationLevel(fr::TransactionIsolationLevel::ReadCommitted);
+        tr1->start();
+
+        auto st = db->createStatement(tr1);
+        st->prepare("SELECT CAST(? AS INTEGER) + 10 FROM RDB$DATABASE");
+        st->setInt32(0, 5);
+        st->execute();
+        ok = check(st->fetch() && st->getInt32(0) == 15,
+            "live rebind: initial execution in tx1 returns 15") && ok;
+        st->close();
+        tr1->commit();
+
+        // Rebind to tx2 on the same attachment without re-preparing
+        auto tr2 = db->createTransaction();
+        tr2->setAccessMode(fr::TransactionAccessMode::Read);
+        tr2->setIsolationLevel(fr::TransactionIsolationLevel::ReadCommitted);
+        tr2->start();
+
+        ok = check(st->rebindTransaction(tr2),
+            "live rebind: rebindTransaction succeeds on same attachment") && ok;
+        st->setInt32(0, 32);
+        st->execute();
+        ok = check(st->fetch() && st->getInt32(0) == 42,
+            "live rebind: re-execution in tx2 returns 42 without re-prepare") && ok;
+        st->close();
+        tr2->commit();
+
+        // Disconnect and reconnect -> new attachment; rebind must return false
+        db->disconnect();
+        db->connect();
+        auto tr3 = db->createTransaction();
+        tr3->start();
+        ok = check(!st->rebindTransaction(tr3),
+            "live rebind: rebindTransaction rejects stale statement after reconnect") && ok;
+        tr3->commit();
+        st.reset();
+    }
+    catch (const std::exception& e)
+    {
+        fr_test::printException(e, "live statement rebind test");
+        ok = false;
+    }
+
+    try
+    {
+        db->drop();
+    }
+    catch (const std::exception& e)
+    {
+        fr_test::printException(e, "drop tier2_rebind_stmt database");
+        ok = false;
+    }
+    return ok;
+}
+
 bool testAttachmentInfoBufferParsing()
 {
     std::cout << "Testing batched attachment info buffer parsing...\n";
@@ -941,6 +1020,7 @@ int main()
     ok = testAttachmentInfoBufferParsing() && ok;
     ok = testLiveExecuteBlockBlobsAndSubsequentStatements() && ok;
     ok = testLiveManyTablesExecuteBlockRollbackAndCounts() && ok;
+    ok = testLiveStatementRebindAcrossTransactions() && ok;
 
     if (ok)
         std::cout << "All FbCppExecuteBlockTest checks passed.\n";

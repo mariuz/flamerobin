@@ -26,6 +26,7 @@
 
 #include <list>
 #include <string>
+#include <unordered_map>
 
 #include "engine/db/IDatabase.h"
 #include "engine/db/ITransaction.h"
@@ -47,6 +48,7 @@ private:
     unsigned transactionLevelM;
 
     std::list<fr::IStatementPtr> statementsM;
+    std::unordered_map<std::string, StatementListIterator> statementIndexM;
     unsigned maxStatementsM;
     // Returns an iterator to the prepared fr::IStatementPtr object
     // for the sql statement if available, else returns statementsM.end().
@@ -73,7 +75,7 @@ public:
     // Setting the parameter maxStatements to 0 will disable the size limit
     // of the statementsM list, and could possibly consume a lot of the
     // available server ressources!
-    MetadataLoader(Database& database, unsigned maxStatements = 20);
+    MetadataLoader(Database& database, unsigned maxStatements = 32);
 
     // Creates a prepared fr::IStatementPtr object for the sql statement.
     // Should be used in cases where sql is unique and can not be reused,

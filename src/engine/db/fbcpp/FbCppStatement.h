@@ -47,6 +47,7 @@ public:
 
     virtual void prepare(const std::string& sql) override;
     virtual std::string getSql() const override;
+    virtual bool rebindTransaction(ITransactionPtr tr) override;
     virtual void execute() override;
     virtual bool fetch() override;
     virtual void close() override;

@@ -69,9 +69,25 @@ void MetadataLoader::transactionCommit()
 {
     if (--transactionLevelM == 0 && transactionM != nullptr)
     {
-        statementsM.clear();
-        transactionM->commit();
-        transactionM = nullptr;
+        for (auto& stmt : statementsM)
+        {
+            if (stmt)
+            {
+                try { stmt->close(); } catch (...) {}
+            }
+        }
+        fr::ITransactionPtr tr = std::move(transactionM);
+        try
+        {
+            tr->commit();
+        }
+        catch (...)
+        {
+            // Connection may have been lost; drop cached statements.
+            statementIndexM.clear();
+            statementsM.clear();
+            throw;
+        }
     }
 }
 
@@ -91,32 +107,35 @@ fr::IStatementPtr MetadataLoader::createStatement(const std::string& sql)
 MetadataLoader::StatementListIterator MetadataLoader::findStatement(
     const std::string& sql)
 {
-    for (StatementListIterator it = statementsM.begin();
-        it != statementsM.end(); ++it)
-    {
-        if ((*it)->getSql() == sql)
-            return it;
-    }
-    return statementsM.end();
+    auto idxIt = statementIndexM.find(sql);
+    return (idxIt != statementIndexM.end()) ? idxIt->second : statementsM.end();
 }
 
 fr::IStatementPtr& MetadataLoader::getStatement(const std::string& sql)
 {
     wxASSERT(transactionStarted());
 
-    fr::IStatementPtr stmt;
-    StatementListIterator it = findStatement(sql);
-    if (it != statementsM.end())
+    auto idxIt = statementIndexM.find(sql);
+    if (idxIt != statementIndexM.end())
     {
-        stmt = (*it);
-        statementsM.erase(it);
+        StatementListIterator listIt = idxIt->second;
+        fr::IStatementPtr stmt = *listIt;
+        if (stmt && stmt->rebindTransaction(transactionM))
+        {
+            if (listIt != statementsM.begin())
+                statementsM.splice(statementsM.begin(), statementsM, listIt);
+            return statementsM.front();
+        }
+        // Statement cannot be rebound (e.g., new attachment or backend without
+        // cross-transaction statement reuse); discard and re-prepare cleanly.
+        statementIndexM.erase(idxIt);
+        statementsM.erase(listIt);
     }
-    else
-    {
-        stmt = databaseM->createStatement(transactionM);
-        stmt->prepare(sql);
-    }
+
+    fr::IStatementPtr stmt = databaseM->createStatement(transactionM);
+    stmt->prepare(sql);
     statementsM.push_front(stmt);
+    statementIndexM[sql] = statementsM.begin();
     limitListSize();
     return statementsM.front();
 }
@@ -126,16 +145,27 @@ void MetadataLoader::limitListSize()
     if (maxStatementsM)
     {
         while (statementsM.size() > maxStatementsM)
+        {
+            if (statementsM.back())
+                statementIndexM.erase(statementsM.back()->getSql());
             statementsM.pop_back();
+        }
     }
 }
 
 void MetadataLoader::releaseStatements()
 {
+    statementIndexM.clear();
     statementsM.clear();
     if (transactionM != nullptr && transactionM->isActive())
     {
-        transactionM->commit();
+        fr::ITransactionPtr tr = std::move(transactionM);
+        transactionLevelM = 0;
+        tr->commit();
+    }
+    else
+    {
+        transactionM = nullptr;
         transactionLevelM = 0;
     }
 }
