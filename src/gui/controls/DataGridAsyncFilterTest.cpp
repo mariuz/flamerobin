@@ -230,6 +230,101 @@ bool testBackgroundFilterCancellationAndGenerations()
     return ok;
 }
 
+bool testGridSelectionHelper()
+{
+    bool ok = true;
+
+    // 1. Empty selection
+    {
+        GridSelectionHelper sel(1000, 10, {}, {}, {}, {});
+        ok = check(sel.empty(), "empty selection reports empty()") && ok;
+        int visited = 0;
+        sel.forEachSelectedRow([&](int, const std::vector<std::pair<int, int>>&)
+        {
+            ++visited;
+            return true;
+        });
+        ok = check(visited == 0, "empty selection visits zero rows") && ok;
+    }
+
+    // 2. Small block in a 500,000-row grid visits only the selected cells
+    {
+        GridSelectionHelper sel(
+            500000, 20,
+            {}, {},
+            { GridCellBlock{ 499990, 5, 499992, 6 } },
+            {});
+        std::vector<std::pair<int, int>> visited;
+        sel.forEachSelectedRow([&](int r, const std::vector<std::pair<int, int>>& cols)
+        {
+            for (const auto& iv : cols)
+                for (int c = iv.first; c <= iv.second; ++c)
+                    visited.emplace_back(r, c);
+            return true;
+        });
+        const std::vector<std::pair<int, int>> expected = {
+            {499990, 5}, {499990, 6},
+            {499991, 5}, {499991, 6},
+            {499992, 5}, {499992, 6}
+        };
+        ok = check(visited == expected,
+            "small block in 500k-row grid visits exact 6 cells in order") && ok;
+        ok = check(static_cast<int64_t>(visited.size()) != sel.totalGridCells(),
+            "partial block is not full grid") && ok;
+    }
+
+    // 3. Overlapping rows, cols, blocks (including reversed/clamped), and cells
+    {
+        GridSelectionHelper sel(
+            4, 4,
+            { 2 },
+            { 1 },
+            { GridCellBlock{ 2, 3, 1, 2 }, GridCellBlock{ -5, 2, 0, 2 } },
+            { { 1, 1 }, { 3, 3 }, { 0, 1 }, { 99, 99 } });
+        std::vector<std::pair<int, int>> visited;
+        sel.forEachSelectedRow([&](int r, const std::vector<std::pair<int, int>>& cols)
+        {
+            for (const auto& iv : cols)
+                for (int c = iv.first; c <= iv.second; ++c)
+                    visited.emplace_back(r, c);
+            return true;
+        });
+        const std::vector<std::pair<int, int>> expected = {
+            {0, 1}, {0, 2},
+            {1, 1}, {1, 2}, {1, 3},
+            {2, 0}, {2, 1}, {2, 2}, {2, 3},
+            {3, 1}, {3, 3}
+        };
+        ok = check(visited == expected,
+            "overlapping rows/cols/blocks/cells are deduplicated and ordered") && ok;
+    }
+
+    // 4. Full-grid selection & early stop
+    {
+        GridSelectionHelper sel(3, 2, {}, {}, { GridCellBlock{0, 0, 2, 1} }, {});
+        int64_t count = 0;
+        sel.forEachSelectedRow([&](int, const std::vector<std::pair<int, int>>& cols)
+        {
+            for (const auto& iv : cols)
+                count += (iv.second - iv.first + 1);
+            return true;
+        });
+        ok = check(count == sel.totalGridCells(),
+            "full-grid selection matches totalGridCells()") && ok;
+
+        int rowsVisited = 0;
+        sel.forEachSelectedRow([&](int, const std::vector<std::pair<int, int>>&)
+        {
+            ++rowsVisited;
+            return false;
+        });
+        ok = check(rowsVisited == 1,
+            "returning false from callback stops iteration early") && ok;
+    }
+
+    return ok;
+}
+
 } // anonymous namespace
 
 int main()
@@ -245,6 +340,7 @@ int main()
     ok = testCaseInsensitiveNeedleMatching() && ok;
     ok = testRowBufferConstCachedAccess() && ok;
     ok = testBackgroundFilterCancellationAndGenerations() && ok;
+    ok = testGridSelectionHelper() && ok;
 
     if (ok)
         std::cout << "All DataGridAsyncFilterTest checks passed.\n";

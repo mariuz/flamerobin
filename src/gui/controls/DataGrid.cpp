@@ -349,10 +349,47 @@ void DataGrid::updateRowHeights()
 
 void DataGrid::refreshAndInvalidateAttributes()
 {
+    if (DataGridTable* table = getDataGridTable())
+        table->refreshStyleCache();
     ClearAttrCache();
     Refresh();
 }
 
+namespace
+{
+GridSelectionHelper buildGridSelection(wxGrid* grid)
+{
+    const int numRows = grid->GetNumberRows();
+    const int numCols = grid->GetNumberCols();
+
+    wxArrayInt wxRows = grid->GetSelectedRows();
+    std::vector<int> selRows(wxRows.begin(), wxRows.end());
+
+    wxArrayInt wxCols = grid->GetSelectedCols();
+    std::vector<int> selCols(wxCols.begin(), wxCols.end());
+
+    wxGridCellCoordsArray blocksTL = grid->GetSelectionBlockTopLeft();
+    wxGridCellCoordsArray blocksBR = grid->GetSelectionBlockBottomRight();
+    const size_t blockCount = std::min(blocksTL.size(), blocksBR.size());
+    std::vector<GridCellBlock> blocks;
+    blocks.reserve(blockCount);
+    for (size_t i = 0; i < blockCount; ++i)
+    {
+        blocks.push_back(GridCellBlock{
+            blocksTL[i].GetRow(), blocksTL[i].GetCol(),
+            blocksBR[i].GetRow(), blocksBR[i].GetCol()
+        });
+    }
+
+    wxGridCellCoordsArray wxCells = grid->GetSelectedCells();
+    std::vector<std::pair<int, int>> cells;
+    cells.reserve(wxCells.size());
+    for (size_t i = 0; i < wxCells.size(); ++i)
+        cells.emplace_back(wxCells[i].GetRow(), wxCells[i].GetCol());
+
+    return GridSelectionHelper(numRows, numCols, selRows, selCols, blocks, cells);
+}
+} // namespace
 
 void DataGrid::copyToClipboard(bool headers)
 {
@@ -360,48 +397,55 @@ void DataGrid::copyToClipboard(bool headers)
     if (!table)
         return;
 
+    const GridSelectionHelper sel = buildGridSelection(this);
     bool all = true;
     bool any = false;
     {
         wxBusyCursor cr;
         wxString sRows;
-		wxString sHeaders;
-		bool bHeaders = headers;
-		for (int i = 0; i < GetNumberRows(); i++)
+        wxString sHeaders;
+        bool bHeaders = headers;
+        int64_t selectedCount = 0;
+        const wxString eol = wxTextBuffer::GetEOL();
+
+        sel.forEachSelectedRow([&](int i, const std::vector<std::pair<int, int>>& colIntervals)
         {
             wxString sRow;
-			wxString sHeader;
+            wxString sHeader;
             bool first = true;
-            for (int j = 0; j < GetNumberCols(); j++)
+            for (const auto& interval : colIntervals)
             {
-                if (IsInSelection(i, j))
+                for (int j = interval.first; j <= interval.second; ++j)
                 {
                     // TODO: - align fields in columns ?
                     //       - fields with multiline strings don't really work...
-					if (!first)
-					{
-						sRow += "\t";
-						if (bHeaders)
-							sHeader += "\t";
-					}
+                    if (!first)
+                    {
+                        sRow += "\t";
+                        if (bHeaders)
+                            sHeader += "\t";
+                    }
                     first = false;
                     sRow += table->getCellValue(i, j);
-					if (bHeaders)
-						sHeader += table->GetColLabelValue(j);
+                    if (bHeaders)
+                        sHeader += table->GetColLabelValue(j);
                     any = true;
+                    ++selectedCount;
                 }
-                else
-                    all = false;
             }
-			if (!first) 
-			{
-				sRows += sRow + wxTextBuffer::GetEOL();
-				if (bHeaders) {
-					sHeaders += sHeader + wxTextBuffer::GetEOL();
-					bHeaders = false;
-				}
-			}
-        }
+            if (!first)
+            {
+                sRows += sRow + eol;
+                if (bHeaders)
+                {
+                    sHeaders += sHeader + eol;
+                    bHeaders = false;
+                }
+            }
+            return true;
+        });
+
+        all = (selectedCount == sel.totalGridCells());
         if (!sRows.IsEmpty())
             copyToClipboard(sHeaders + sRows);
     }
@@ -427,6 +471,7 @@ void DataGrid::copyToClipboardAsInsert()
             GetGridCursorRow(), GetGridCursorCol());
     }
 
+    const GridSelectionHelper sel = buildGridSelection(this);
     bool all = true;
     {   // begin busy cursor
         wxBusyCursor cr;
@@ -451,14 +496,17 @@ void DataGrid::copyToClipboardAsInsert()
         //       not all rows have necessarily the same fields selected
         {
             wxString sRows;
+            int64_t selectedCount = 0;
+            const wxString insertPrefix = "INSERT INTO " + tableId.getQuoted() + " (";
+            const wxString eol = wxTextBuffer::GetEOL();
 
-            for (int i = 0; i < GetNumberRows(); i++)
+            sel.forEachSelectedRow([&](int i, const std::vector<std::pair<int, int>>& colIntervals)
             {
                 wxString sCols;
                 wxString sValues;
-                for (int j = 0; j < GetNumberCols(); j++)
+                for (const auto& interval : colIntervals)
                 {
-                    if (IsInSelection(i, j))
+                    for (int j = interval.first; j <= interval.second; ++j)
                     {
                         if (!sCols.IsEmpty())
                             sCols += ", ";
@@ -466,21 +514,22 @@ void DataGrid::copyToClipboardAsInsert()
                         if (!sValues.IsEmpty())
                             sValues += ", ";
                         sValues += table->getCellValueForInsert(i, j);
+                        ++selectedCount;
                     }
-                    else
-                        all = false;
                 }
                 if (!sCols.IsEmpty())
                 {
-                    sRows += "INSERT INTO " + tableId.getQuoted() + " (";
+                    sRows += insertPrefix;
                     sRows += sCols;
                     sRows += ") VALUES (";
                     sRows += sValues;
                     sRows += ");";
-                    sRows += wxTextBuffer::GetEOL();
+                    sRows += eol;
                 }
-            }
-            
+                return true;
+            });
+
+            all = (selectedCount == sel.totalGridCells());
             if (!sRows.IsEmpty())
                 copyToClipboard(sRows);
         }
@@ -501,32 +550,38 @@ void DataGrid::copyToClipboardAsInList()
             GetGridCursorRow(), GetGridCursorCol());
     }
 
+    const GridSelectionHelper sel = buildGridSelection(this);
     bool all = true;
     {   // begin busy cursor
         wxBusyCursor cr;
 
         wxString s, sLine;
-        for (int i = 0; i < GetNumberRows(); i++)
+        int64_t selectedCount = 0;
+        const wxString eol = wxTextBuffer::GetEOL();
+
+        sel.forEachSelectedRow([&](int i, const std::vector<std::pair<int, int>>& colIntervals)
         {
-            for (int j = 0; j < GetNumberCols(); j++)
+            for (const auto& interval : colIntervals)
             {
-                if (IsInSelection(i, j))
+                for (int j = interval.first; j <= interval.second; ++j)
                 {
                     if (!sLine.IsEmpty())
                         sLine += ", ";
                     wxString v(table->getCellValueForInsert(i, j));
                     if (sLine.Length() + v.Length() > 80)   // new line
                     {
-                        s += sLine + wxTextBuffer::GetEOL();
+                        s += sLine + eol;
                         sLine = v;
                     }
                     else
                         sLine += v;
+                    ++selectedCount;
                 }
-                else
-                    all = false;
             }
-        }
+            return true;
+        });
+
+        all = (selectedCount == sel.totalGridCells());
         s += sLine;   // add the last line
         if (!s.IsEmpty())
             copyToClipboard(s);
@@ -537,7 +592,6 @@ void DataGrid::copyToClipboardAsInList()
 
 void DataGrid::copyToClipboardAsUpdate()
 {
-
     DataGridTable* table = getDataGridTable();
     if (!table)
         return;
@@ -548,6 +602,7 @@ void DataGrid::copyToClipboardAsUpdate()
             GetGridCursorRow(), GetGridCursorCol());
     }
 
+    const GridSelectionHelper sel = buildGridSelection(this);
     bool all = true;
     {   // begin busy cursor
         wxBusyCursor cr;
@@ -567,83 +622,93 @@ void DataGrid::copyToClipboardAsUpdate()
             columnNames.Add(colId.getQuoted());
         }
 
+        if (!sel.empty())
         {
+            // Hoist table and PK column index lookup out of the per-row loop
+            Table* t = 0;
+            Database* db = table->getDatabase();
+            if (db)
+                t = dynamic_cast<Table*>(db->findRelation(tableId));
+            if (!t)
+            {
+                wxMessageBox(wxString::Format(
+                    _("Table %s cannot be found in database."),
+                    tableId.get().c_str()),
+                    _("Error"), wxOK | wxICON_ERROR);
+                return;
+            }
+
+            std::vector<std::pair<wxString, int>> pkCols;
+            PrimaryKeyConstraint* pkc = t->getPrimaryKey();
+            if (pkc)
+            {
+                for (ColumnConstraint::const_iterator ci = pkc->begin();
+                    ci != pkc->end(); ++ci)
+                {
+                    bool found = false;
+                    for (int k = 0; k < GetNumberCols(); k++)
+                    {
+                        if ((*ci) == GetColLabelValue(k))
+                        {
+                            pkCols.emplace_back(*ci, k);
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (!found)
+                    {
+                        pkCols.clear();    // as if PK doesn't exist
+                        break;
+                    }
+                }
+            }
+
             wxString sRows;
+            int64_t selectedCount = 0;
+            const wxString updatePrefix = "UPDATE " + tableId.getQuoted() + " SET ";
+            const wxString eol = wxTextBuffer::GetEOL();
 
-
-            for (int i = 0; i < GetNumberRows(); i++)
+            sel.forEachSelectedRow([&](int i, const std::vector<std::pair<int, int>>& colIntervals)
             {
                 wxString str;
-                for (int j = 0; j < GetNumberCols(); j++)
+                for (const auto& interval : colIntervals)
                 {
-                    if (IsInSelection(i, j))
+                    for (int j = interval.first; j <= interval.second; ++j)
                     {
                         if (!str.IsEmpty())
                             str += ", ";
-                        str += wxTextBuffer::GetEOL() + columnNames[j]
+                        str += eol + columnNames[j]
                             + " = " + table->getCellValueForInsert(i, j);
+                        ++selectedCount;
                     }
-                    else
-                        all = false;
                 }
                 if (!str.IsEmpty())
                 {
                     wxString where;
-                    // find primary key (otherwise use all values)
-                    Table* t = 0;
-                    Database* db = table->getDatabase();
-                    if (db)
+                    for (const auto& pkCol : pkCols)
                     {
-                        t = dynamic_cast<Table*>(
-                            db->findRelation(tableId));
+                        if (!where.IsEmpty())
+                            where += " AND ";
+                        where += pkCol.first + " = "
+                            + table->getCellValueForInsert(i, pkCol.second);
                     }
-                    if (!t)
-                    {
-                        wxMessageBox(wxString::Format(
-                            _("Table %s cannot be found in database."),
-                            tableId.get().c_str()),
-                            _("Error"), wxOK | wxICON_ERROR);
-                        return;
-                    }
-                    PrimaryKeyConstraint* pkc = t->getPrimaryKey();
-                    // check if all PK components are available
-                    if (pkc)
-                    {
-                        for (ColumnConstraint::const_iterator ci = pkc->begin();
-                            ci != pkc->end(); ++ci)
-                        {
-                            bool found = false;
-                            for (int k = 0; k < GetNumberCols(); k++)
-                            {
-                                if ((*ci) == GetColLabelValue(k))
-                                {
-                                    if (!where.IsEmpty())
-                                        where += " AND ";
-                                    where += (*ci) + " = " +
-                                        table->getCellValueForInsert(i, k);
-                                    found = true;
-                                    break;
-                                }
-                            }
-                            if (!found)
-                            {
-                                pkc = 0;    // as if PK doesn't exists
-                                break;
-                            }
-                        }
-                    }
-                    // TODO: if (!pkc)   // WHERE all_cols = all_vals
+                    // TODO: if (pkCols.empty())   // WHERE all_cols = all_vals
 
-                    sRows += "UPDATE " + tableId.getQuoted() + " SET "
-                        + str + wxTextBuffer::GetEOL() + "WHERE " + where
-                        + ";" + wxTextBuffer::GetEOL();
+                    sRows += updatePrefix
+                        + str + eol + "WHERE " + where
+                        + ";" + eol;
                 }
-            }
+                return true;
+            });
 
+            all = (selectedCount == sel.totalGridCells());
             if (!sRows.IsEmpty())
                 copyToClipboard(sRows);
         }
-
+        else
+        {
+            all = (sel.totalGridCells() == 0);
+        }
     }   // end busy cursor
     if (all)
         notifyIfUnfetchedData();
@@ -661,6 +726,7 @@ void DataGrid::copyToClipboardAsUpdateInsert()
             GetGridCursorRow(), GetGridCursorCol());
     }
 
+    const GridSelectionHelper sel = buildGridSelection(this);
     bool all = true;
     {   // begin busy cursor
         wxBusyCursor cr;
@@ -683,8 +749,6 @@ void DataGrid::copyToClipboardAsUpdateInsert()
 
         {
             wxString sRows;
-            wxString sCols;
-            wxString sValues;
             wxString swhere;
 
             // find primary key (otherwise use all values)
@@ -733,14 +797,17 @@ void DataGrid::copyToClipboardAsUpdateInsert()
                 }
             }
 
+            int64_t selectedCount = 0;
+            const wxString prefix = "UPDATE OR INSERT INTO " + tableId.getQuoted() + " (";
+            const wxString suffix = ") MATCHING (" + swhere + ") ;" + wxTextBuffer::GetEOL();
 
-            for (int i = 0; i < GetNumberRows(); i++)
+            sel.forEachSelectedRow([&](int i, const std::vector<std::pair<int, int>>& colIntervals)
             {
-                sCols = "";
-                sValues = "";
-                for (int j = 0; j < GetNumberCols(); j++)
+                wxString sCols;
+                wxString sValues;
+                for (const auto& interval : colIntervals)
                 {
-                    if (IsInSelection(i, j))
+                    for (int j = interval.first; j <= interval.second; ++j)
                     {
                         if (!sCols.IsEmpty())
                             sCols += ", ";
@@ -748,23 +815,20 @@ void DataGrid::copyToClipboardAsUpdateInsert()
                         if (!sValues.IsEmpty())
                             sValues += ", ";
                         sValues += table->getCellValueForInsert(i, j);
+                        ++selectedCount;
                     }
-                    else
-                        all = false;
                 }
 
                 if (!sCols.IsEmpty())
                 {
-                    sRows += "UPDATE OR INSERT INTO " + tableId.getQuoted()
-                        + " (" + sCols + ") " + "VALUES ( " + sValues + ") "
-                        + "MATCHING (" + swhere + ") ;"
-                        + wxTextBuffer::GetEOL();
+                    sRows += prefix + sCols + ") VALUES ( " + sValues + suffix;
                 }
-            }
+                return true;
+            });
 
+            all = (selectedCount == sel.totalGridCells());
             if (!sRows.IsEmpty())
                 copyToClipboard(sRows);
-
         }
     }   // end busy cursor
     if (all)
@@ -1535,18 +1599,42 @@ void DataGrid::OnTimer(wxTimerEvent& WXUNUSED(event))
     if (!table || !calculateSumM)
         return;
 
+    const int numCols = GetNumberCols();
+    if (numCols <= 0 || GetNumberRows() <= 0)
+        return;
+
+    const GridSelectionHelper sel = buildGridSelection(this);
+    if (sel.empty())
+        return;
+
+    std::vector<bool> numericCols(static_cast<size_t>(numCols), false);
+    bool anyNumericCol = false;
+    for (int j = 0; j < numCols; ++j)
+    {
+        if (table->isNumericColumn(j))
+        {
+            numericCols[static_cast<size_t>(j)] = true;
+            anyNumericCol = true;
+        }
+    }
+    if (!anyNumericCol)
+        return;
+
     double sum = 0;
     bool any = false;
     bool alert = true;
-    wxStopWatch sw;;
-    for (int j = 0; j < GetNumberCols(); j++)
+    bool aborted = false;
+    size_t visited = 0;
+    wxStopWatch sw;
+
+    sel.forEachSelectedRow([&](int i, const std::vector<std::pair<int, int>>& colIntervals)
     {
-        if (!table->isNumericColumn(j))
-            continue;
-        for (int i = 0; i < GetNumberRows(); i++)
+        for (const auto& interval : colIntervals)
         {
-            if (IsInSelection(i, j))
+            for (int j = interval.first; j <= interval.second; ++j)
             {
+                if (!numericCols[static_cast<size_t>(j)])
+                    continue;
                 double d;
                 wxString val = table->getCellValue(i, j);
                 if (val.ToDouble(&d))
@@ -1554,24 +1642,31 @@ void DataGrid::OnTimer(wxTimerEvent& WXUNUSED(event))
                     sum += d;
                     any = true;
                 }
-            }
-            if (alert && sw.Time() > 4000)
-            {
-                AdvancedMessageDialogButtonsYesNoCancel amb(_("&Abort"),
-                    _("&Disable for this grid"), _("&Continue"));
-                int res = showQuestionDialog(this,
-                    _("Calculating the sum takes too long"),
-                    _("FlameRobin automatically calculates the sum of selected numeric values. However, the current calculation seems to be taking too long. Would you like to abort it?"),
-                    amb, config(), "DIALOG_DisableGridSum",
-                    _("Do not ask this question again"));
-                if (res == wxNO)
-                    calculateSumM = false;
-                if (res == wxYES || res == wxNO)
-                    return;
-                alert = false;
+                if (alert && (++visited & 4095) == 0 && sw.Time() > 4000)
+                {
+                    AdvancedMessageDialogButtonsYesNoCancel amb(_("&Abort"),
+                        _("&Disable for this grid"), _("&Continue"));
+                    int res = showQuestionDialog(this,
+                        _("Calculating the sum takes too long"),
+                        _("FlameRobin automatically calculates the sum of selected numeric values. However, the current calculation seems to be taking too long. Would you like to abort it?"),
+                        amb, config(), "DIALOG_DisableGridSum",
+                        _("Do not ask this question again"));
+                    if (res == wxNO)
+                        calculateSumM = false;
+                    if (res == wxYES || res == wxNO)
+                    {
+                        aborted = true;
+                        return false;
+                    }
+                    alert = false;
+                }
             }
         }
-    }
+        return true;
+    });
+
+    if (aborted)
+        return;
 
     if (any)
     {
@@ -1795,7 +1890,7 @@ void DataGrid::OnIdle(wxIdleEvent& event)
         }
         else
         {
-            if (config().get("gridShowMultilineText", false))
+            if (GridCellFormats::get().showMultilineText())
                 AutoSizeRows(false);
         }
         AdjustScrollbars();
@@ -1880,6 +1975,9 @@ void DataGrid::OnThumbRelease(wxScrollWinEvent& event)
 
 void DataGrid::setupStyles()
 {
+    if (DataGridTable* table = getDataGridTable())
+        table->refreshStyleCache();
+
     SetBackgroundColour(stylerManager().getDefaultStyle()->getbgColor());
     SetForegroundColour(stylerManager().getDefaultStyle()->getfgColor());
 
