@@ -617,15 +617,11 @@ void FbCppDatabase::getInfo(DatabaseInfoData* data)
         return;
 
     *data = {};
-    auto tr = createTransaction();
-    tr->setAccessMode(TransactionAccessMode::Read);
-    tr->setIsolationLevel(TransactionIsolationLevel::ReadCommitted);
-    tr->start();
 
     auto& client = attachmentM->getClient();
     fbcpp::impl::StatusWrapper status(client);
 
-    // Get basic DB info
+    // Get basic DB info (pure attachment getInfo call — no transaction or MON$ query)
     unsigned char items[] = {
         isc_info_ods_version,
         isc_info_ods_minor_version,
@@ -678,8 +674,20 @@ void FbCppDatabase::getInfo(DatabaseInfoData* data)
                 else if (item == isc_info_num_buffers && data->buffers == 0) data->buffers = (int)value;
             });
     }
+}
 
-    // Get active transactions (current connection)
+void FbCppDatabase::getActiveTransactions(std::vector<TransactionInfo>& transactions)
+{
+    transactions.clear();
+    std::lock_guard<std::recursive_mutex> lock(attachmentMutexM);
+    if (!attachmentM || !attachmentM->isValid())
+        return;
+
+    auto tr = createTransaction();
+    tr->setAccessMode(TransactionAccessMode::Read);
+    tr->setIsolationLevel(TransactionIsolationLevel::ReadCommitted);
+    tr->start();
+
     try
     {
         auto st = createStatement(tr);
@@ -703,7 +711,7 @@ void FbCppDatabase::getInfo(DatabaseInfoData* data)
             txInfo.readOnly = st->isNull(2) ? false : (st->getInt32(2) != 0);
             int timeout = st->isNull(3) ? -1 : st->getInt32(3);
             txInfo.wait = (timeout != 0);
-            data->activeTransactions.push_back(txInfo);
+            transactions.push_back(txInfo);
         }
     }
     catch (...) {}

@@ -87,6 +87,12 @@ void Trigger::setActive(bool active)
     activeM = active;
 }
 
+void Trigger::setRelationName(const wxString& relationName)
+{
+    relationNameM = relationName;
+    relationNameLoadedM = true;
+}
+
 bool Trigger::getActive()
 {
     //ensurePropertiesLoaded();
@@ -204,6 +210,10 @@ int Trigger::getPosition()
 
 wxString Trigger::getRelationName()
 {
+    if (getType() == ntDBTrigger || getType() == ntDDLTrigger)
+        return wxEmptyString;
+    if (relationNameLoadedM)
+        return relationNameM;
     ensurePropertiesLoaded();
     if (isDMLTrigger())
         return relationNameM;
@@ -247,6 +257,7 @@ void Trigger::loadProperties()
             std::string objname = st1->getString(0);
             relationNameM = std2wxIdentifier(objname, converter);
         }
+        relationNameLoadedM = true;
         positionM = st1->getInt32(1);
 
         short temp;

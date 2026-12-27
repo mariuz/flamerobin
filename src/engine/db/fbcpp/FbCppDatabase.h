@@ -74,6 +74,7 @@ public:
 
     virtual std::string getTimezoneName(int timezoneId) override;
     virtual void getInfo(DatabaseInfoData* data) override;
+    virtual void getActiveTransactions(std::vector<TransactionInfo>& transactions) override;
 
     virtual void getStatistics(int* fetch, int* mark, int* read, int* write, int* mem) override;
     virtual void getCounts(int* ins, int* upd, int* del, int* ridx, int* rseq) override;

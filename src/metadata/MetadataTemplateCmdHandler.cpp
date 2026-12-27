@@ -492,7 +492,7 @@ void MetadataTemplateCmdHandler::handleTemplateCmd(TemplateProcessor *tp,
             if (!db)
                 return;
 
-            const std::vector<fr::TransactionInfo>& transactions = db->getInfo().getActiveTransactions();
+            const std::vector<fr::TransactionInfo>& transactions = db->getInfo(true).getActiveTransactions();
             bool firstItem = true;
             for (const auto& info : transactions)
             {

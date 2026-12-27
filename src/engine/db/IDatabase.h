@@ -73,6 +73,10 @@ public:
 
     virtual std::string getTimezoneName(int timezoneId) = 0;
     virtual void getInfo(DatabaseInfoData* data) = 0;
+    virtual void getActiveTransactions(std::vector<TransactionInfo>& transactions)
+    {
+        transactions.clear();
+    }
 
     virtual void getStatistics(int* fetch, int* mark, int* read, int* write, int* mem) = 0;
     virtual void getCounts(int* ins, int* upd, int* del, int* ridx, int* rseq) = 0;

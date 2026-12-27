@@ -793,6 +793,7 @@ void McpServer::run()
                     auto dalDb = targetDb->getDALDatabase();
                     fr::DatabaseInfoData info;
                     dalDb->getInfo(&info);
+                    dalDb->getActiveTransactions(info.activeTransactions);
 
                     json dbInfo;
                     dbInfo["ods_version"] = std::to_string(info.ods) + "." + std::to_string(info.odsMinor);

@@ -39,6 +39,7 @@
 #include "metadata/column.h"
 #include "metadata/CreateDDLVisitor.h"
 #include "metadata/database.h"
+#include "metadata/domain.h"
 #include "metadata/procedure.h"
 #include "metadata/function.h"
 #include "metadata/package.h"
@@ -223,13 +224,19 @@ void Relation::loadChildren()
     SubjectLocker lock(db.get());
     wxMBConv* converter = db->getCharsetConverter();
     std::string sql(
-            "select r.rdb$field_name, r.rdb$null_flag, r.rdb$field_source,"         //1,2,3
-            " l.rdb$collation_name, f.rdb$computed_source, r.rdb$default_source,"   //4,5,6
-            " r.rdb$description ");                                                 //7
-    sql += db->getODSVersion().isFB30OrHigher() ? ", r.RDB$GENERATOR_NAME, r.RDB$IDENTITY_TYPE, g.RDB$INITIAL_VALUE, g.RDB$GENERATOR_INCREMENT " : ", null, null, null, null "; //8,9, 10, 11
+            "select r.rdb$field_name, r.rdb$null_flag, r.rdb$field_source,"         //0,1,2
+            " l.rdb$collation_name, f.rdb$computed_source, r.rdb$default_source,"   //3,4,5
+            " r.rdb$description ");                                                 //6
+    sql += db->getODSVersion().isFB30OrHigher() ? ", r.RDB$GENERATOR_NAME, r.RDB$IDENTITY_TYPE, g.RDB$INITIAL_VALUE, g.RDB$GENERATOR_INCREMENT " : ", null, null, null, null "; //7,8,9,10
+    sql += "," + Domain::getFieldsSelectColumns();                                  //11..23
     sql +=  " from rdb$fields f"
             " join rdb$relation_fields r "
             "     on f.rdb$field_name=r.rdb$field_source"
+            " left outer join rdb$character_sets c"
+            "     on c.rdb$character_set_id = f.rdb$character_set_id"
+            " left outer join rdb$collations ld"
+            "     on ld.rdb$collation_id = f.rdb$collation_id"
+            "     and ld.rdb$character_set_id = f.rdb$character_set_id"
             " left outer join rdb$collations l "
             "     on l.rdb$collation_id = coalesce(r.rdb$collation_id, f.rdb$collation_id) ";
     sql += " and l.rdb$character_set_id = f.rdb$character_set_id";
@@ -242,6 +249,9 @@ void Relation::loadChildren()
     fr::IStatementPtr& st1 = loader->getStatement(sql);
     st1->setString(0, wx2std(getName_(), converter));
     st1->execute();
+
+    const bool hasDomainColumns =
+        (st1->getColumnCount() >= 11 + Domain::kFieldsSelectColumnCount);
 
     ColumnPtrs columns;
     while (st1->fetch())
@@ -278,6 +288,8 @@ void Relation::loadChildren()
             incrementValue = st1->getInt64(10);
         }
 
+        if (hasDomainColumns && !source.empty() && !st1->isNull(11))
+            db->primeDomain(source, st1, converter, 11);
 
         ColumnPtr col = findColumn(fname);
         if (!col)
@@ -509,26 +521,79 @@ wxString Relation::getRebuildSql(const wxString& forColumn)
 
         // The following must be done in this order (and reverse for CREATE):
         // a) drop and create foreign keys that reference this table
-        // find all tables from "tables" which have foreign keys with "table"
-        // and return them in "list"
+        // Query incoming foreign keys directly instead of loading FKs for every
+        // table in the database.
         DatabasePtr db = getDatabase();
         std::vector<ForeignKey> fkeys;
-        TablesPtr tables(db->getTables());
-        for (Tables::iterator it = tables->begin(); it != tables->end(); ++it)
         {
-            std::vector<ForeignKey> *fk = (*it)->getForeignKeys();
-            if (fk)
+            MetadataLoader* loader = db->getMetadataLoader();
+            MetadataLoaderTransaction tr(loader);
+            wxMBConv* conv = db->getCharsetConverter();
+
+            fr::IStatementPtr& stFk = loader->getStatement(
+                "select r.rdb$relation_name, r.rdb$constraint_name, i.rdb$field_name, "
+                " c.rdb$update_rule, c.rdb$delete_rule, i2.rdb$field_name, r.rdb$index_name "
+                "from rdb$relation_constraints r2 "
+                "join rdb$ref_constraints c on c.rdb$const_name_uq = r2.rdb$constraint_name "
+                "join rdb$relation_constraints r on r.rdb$constraint_name = c.rdb$constraint_name "
+                "join rdb$index_segments i on i.rdb$index_name = r.rdb$index_name "
+                "join rdb$index_segments i2 on i2.rdb$index_name = r2.rdb$index_name "
+                " and i2.rdb$field_position = i.rdb$field_position "
+                "where r2.rdb$relation_name = ? "
+                " and r.rdb$constraint_type = 'FOREIGN KEY' "
+                " and r.rdb$relation_name <> ? "
+                "order by 1, 2, i.rdb$field_position"
+            );
+            std::string selfName = wx2std(getName_(), conv);
+            stFk->setString(0, selfName);
+            stFk->setString(1, selfName);
+            stFk->execute();
+
+            std::vector<ForeignKey> incomingFks;
+            ForeignKey* fkp = nullptr;
+            wxString lastTableName;
+            while (stFk->fetch())
             {
-                for (std::vector<ForeignKey>::iterator i2 = fk->begin();
-                    i2 != fk->end(); ++i2)
+                wxString refTableName(std2wxIdentifier(stFk->getString(0), conv));
+                wxString cname(std2wxIdentifier(stFk->getString(1), conv));
+                wxString fname(std2wxIdentifier(stFk->getString(2), conv));
+                wxString updateRule(std2wxIdentifier(stFk->getString(3), conv));
+                wxString deleteRule(std2wxIdentifier(stFk->getString(4), conv));
+                wxString refCol(std2wxIdentifier(stFk->getString(5), conv));
+                wxString ixname(std2wxIdentifier(stFk->getString(6), conv));
+
+                if (fkp && lastTableName == refTableName && fkp->getName_() == cname)
                 {
-                    if ((*i2).referencedTableM == getName_() &&
-                        t1 != (*i2).getTable() && (
-                        forColumn.IsEmpty() || (*i2).hasColumn(forColumn)))
-                    {
-                        fkeys.insert(fkeys.end(), (*i2));
-                    }
+                    fkp->columnsM.push_back(fname);
+                    fkp->referencedColumnsM.push_back(refCol);
                 }
+                else
+                {
+                    Table* refTable = dynamic_cast<Table*>(
+                        db->findRelation(Identifier(refTableName)));
+                    if (!refTable || refTable == t1)
+                    {
+                        fkp = nullptr;
+                        lastTableName.clear();
+                        continue;
+                    }
+                    incomingFks.emplace_back();
+                    fkp = &incomingFks.back();
+                    lastTableName = refTableName;
+                    fkp->setName_(cname);
+                    fkp->setParent(refTable);
+                    fkp->updateActionM = updateRule;
+                    fkp->deleteActionM = deleteRule;
+                    fkp->indexNameM = ixname;
+                    fkp->referencedTableM = getName_();
+                    fkp->columnsM.push_back(fname);
+                    fkp->referencedColumnsM.push_back(refCol);
+                }
+            }
+            for (const ForeignKey& fkItem : incomingFks)
+            {
+                if (forColumn.IsEmpty() || fkItem.hasColumn(forColumn))
+                    fkeys.push_back(fkItem);
             }
         }
 

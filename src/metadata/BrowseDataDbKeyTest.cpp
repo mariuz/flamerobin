@@ -56,9 +56,12 @@
 #include "gui/AdvancedMessageDialog.h"
 #include "gui/controls/DataGridRows.h"
 #include "gui/controls/DataGridTable.h"
+#include "metadata/column.h"
 #include "metadata/database.h"
+#include "metadata/Index.h"
 #include "metadata/server.h"
 #include "metadata/table.h"
+#include "metadata/trigger.h"
 #include "metadata/view.h"
 
 // Minimal non-GUI stubs for symbols declared in frutils.h / AdvancedMessageDialog.h
@@ -164,6 +167,11 @@ struct MockCatalogState
 {
     std::map<std::string, MockTableSpec> relations;
     int constraintQueriesForSystemTables = 0;
+    int domainLookupQueries = 0;
+    int foreignKeyQueries = 0;
+    int triggerPropertiesQueries = 0;
+    int indexCollectionQueries = 0;
+    int activeTransactionQueries = 0;
     std::vector<ExecutedDmlCall> dmlCalls;
 };
 
@@ -354,48 +362,131 @@ public:
             return;
         }
 
-        // 3. Relation::loadChildren() (columns)
+        // 3. Relation::loadChildren() (columns + joined rdb$fields domain columns)
         if (low.find("join rdb$relation_fields r") != std::string::npos)
         {
             auto it = stateM->relations.find(p0);
             if (it != stateM->relations.end())
             {
+                int domIdx = 1;
                 for (const auto& colName : it->second.columns)
                 {
-                    std::vector<RowCell> r(11);
+                    std::vector<RowCell> r(24);
                     r[0].isNull = false;
                     r[0].strVal = colName;
                     r[1].isNull = false;
                     r[1].boolVal = false; // nullable = true
                     r[2].isNull = false;
-                    r[2].strVal = "RDB$1";
+                    r[2].strVal = "RDB$" + std::to_string(domIdx++);
                     r[4].isNull = false;
                     r[4].strVal = ""; // not computed
+                    // Joined Domain::getFieldsSelectColumns() at indices 11..23
+                    r[11].isNull = false;
+                    r[11].intVal = 37; // VARCHAR
+                    r[12].isNull = false;
+                    r[12].intVal = 0;  // subtype
+                    r[13].isNull = false;
+                    r[13].intVal = 128; // byte length
+                    r[14].isNull = false;
+                    r[14].intVal = 0;  // precision
+                    r[15].isNull = false;
+                    r[15].intVal = 0;  // scale
+                    r[16].isNull = false;
+                    r[16].strVal = "UTF8";
+                    r[17].isNull = false;
+                    r[17].intVal = 32; // character length
+                    r[18].isNull = false;
+                    r[18].boolVal = false; // nullable
+                    r[23].isNull = false;
+                    r[23].intVal = 4;  // bytes per char
                     rowsM.push_back(r);
                 }
             }
             return;
         }
 
-        // 4. Domain::loadProperties() for RDB$1
+        // 4. Domain::loadProperties() (should NOT be called for columns primed by Relation::loadChildren)
         if (low.find("from rdb$fields f") != std::string::npos
             && low.find("where f.rdb$field_name") != std::string::npos)
         {
+            ++stateM->domainLookupQueries;
             if (!p0.empty())
             {
-                std::vector<RowCell> r(11);
+                std::vector<RowCell> r(14);
                 r[0].isNull = false;
-                r[0].intVal = 37; // blr_varying (VARCHAR)
-                r[2].isNull = false;
-                r[2].intVal = 32;
+                r[0].strVal = p0;
+                r[1].isNull = false;
+                r[1].intVal = 37; // blr_varying (VARCHAR)
                 r[3].isNull = false;
-                r[3].intVal = 0;
-                r[4].isNull = false;
-                r[4].intVal = 4; // UTF8
+                r[3].intVal = 128;
+                r[6].isNull = false;
+                r[6].strVal = "UTF8";
                 r[7].isNull = false;
                 r[7].intVal = 32;
+                r[13].isNull = false;
+                r[13].intVal = 4;
                 rowsM.push_back(r);
             }
+            return;
+        }
+
+        // 4b. Table::loadForeignKeys() single joined query
+        if (low.find("join rdb$ref_constraints c") != std::string::npos
+            && low.find("where r.rdb$relation_name = ?") != std::string::npos)
+        {
+            ++stateM->foreignKeyQueries;
+            if (p0 == "NO_PK_TBL")
+            {
+                // Composite 2-column FK referencing PK_TBL(ID, VAL)
+                auto makeFkRow = [](const std::string& col, const std::string& refCol) {
+                    std::vector<RowCell> r(7);
+                    r[0].isNull = false; r[0].strVal = "FK_COMPOSITE";
+                    r[1].isNull = false; r[1].strVal = col;
+                    r[2].isNull = false; r[2].strVal = "RESTRICT";
+                    r[3].isNull = false; r[3].strVal = "CASCADE";
+                    r[4].isNull = false; r[4].strVal = "PK_TBL";
+                    r[5].isNull = false; r[5].strVal = refCol;
+                    r[6].isNull = false; r[6].strVal = "FK_COMPOSITE_IDX";
+                    return r;
+                };
+                rowsM.push_back(makeFkRow("ID", "ID"));
+                rowsM.push_back(makeFkRow("VAL", "VAL"));
+            }
+            return;
+        }
+
+        // 4c. Database::loadTriggerCollections() & Trigger::loadProperties()
+        if (low.find("from rdb$triggers") != std::string::npos)
+        {
+            if (low.find("where rdb$trigger_name = ?") != std::string::npos)
+            {
+                ++stateM->triggerPropertiesQueries;
+                return;
+            }
+            std::vector<RowCell> r(4);
+            r[0].isNull = false; r[0].strVal = "TRG_NO_PK_BI";
+            r[1].isNull = false; r[1].intVal = 0; // active
+            r[2].isNull = false; r[2].intVal = 1; // BEFORE INSERT (DML)
+            r[3].isNull = false; r[3].strVal = "NO_PK_TBL";
+            rowsM.push_back(r);
+            return;
+        }
+
+        // 4d. Database::loadIndexCollections()
+        if (low.find("from rdb$indices") != std::string::npos)
+        {
+            ++stateM->indexCollectionQueries;
+            std::vector<RowCell> r1(3);
+            r1[0].isNull = false; r1[0].strVal = "IDX_USER_ONLY";
+            r1[1].isNull = false; r1[1].intVal = 0;
+            r1[2].isNull = false; r1[2].intVal = 0;
+            rowsM.push_back(r1);
+
+            std::vector<RowCell> r2(3);
+            r2[0].isNull = false; r2[0].strVal = "PK_TBL_IDX";
+            r2[1].isNull = false; r2[1].intVal = 0;
+            r2[2].isNull = false; r2[2].intVal = 1;
+            rowsM.push_back(r2);
             return;
         }
 
@@ -518,7 +609,12 @@ public:
     void getTimeTz(int, int&, int&, int&, int&, int&, std::string&) override {}
     void getTimestampTz(int, int&, int&, int&, int&, int&, int&, int&, int&, std::string&) override {}
 
-    int getColumnCount() override { return static_cast<int>(colsM.size()); }
+    int getColumnCount() override
+    {
+        if (!colsM.empty())
+            return static_cast<int>(colsM.size());
+        return rowsM.empty() ? 0 : static_cast<int>(rowsM[0].size());
+    }
     std::string getColumnName(int index) override
     {
         return (index >= 0 && index < static_cast<int>(colsM.size()))
@@ -619,6 +715,16 @@ public:
             data->pageSize = 8192;
             data->pages = 100;
         }
+    }
+    void getActiveTransactions(std::vector<fr::TransactionInfo>& transactions) override
+    {
+        ++stateM->activeTransactionQueries;
+        transactions.clear();
+        fr::TransactionInfo tx;
+        tx.id = 42;
+        tx.readOnly = true;
+        tx.wait = true;
+        transactions.push_back(tx);
     }
     void getStatistics(int* f, int* m, int* r, int* w, int* mem) override
     {
@@ -770,6 +876,59 @@ bool runOfflineTests(const wxString& browseTemplate)
     }
     ok = check(state->constraintQueriesForSystemTables == 0,
         "No PK/UNIQUE metadata queries executed for system/monitoring tables") && ok;
+
+    // Tier 2 #6 metadata N+1 elimination checks
+    {
+        // 1. Relation::loadChildren() primed domains -> zero separate Domain::loadProperties() queries
+        state->domainLookupQueries = 0;
+        Table* noPk = dynamic_cast<Table*>(db->findRelation(Identifier("NO_PK_TBL")));
+        if (noPk)
+        {
+            noPk->ensureChildrenLoaded();
+            wxString firstType;
+            for (auto it = noPk->begin(); it != noPk->end(); ++it)
+                firstType = (*it)->getDatatype(false);
+            ok = check(state->domainLookupQueries == 0 && firstType.Upper() == "VARCHAR(32)",
+                "Relation::loadChildren primes column domains with zero N+1 RDB$FIELDS queries") && ok;
+
+            // 2. Single-query Table::loadForeignKeys()
+            state->foreignKeyQueries = 0;
+            std::vector<ForeignKey>* fks = noPk->getForeignKeys();
+            ok = check(state->foreignKeyQueries == 1 && fks && fks->size() == 1
+                && (*fks)[0].getName_() == "FK_COMPOSITE"
+                && (*fks)[0].getReferencedTable() == "PK_TBL"
+                && (*fks)[0].getColumns().size() == 2
+                && (*fks)[0].getReferencedColumns().size() == 2
+                && (*fks)[0].getReferencedColumns()[1] == "VAL",
+                "Table::loadForeignKeys collapses composite FK into a single joined query") && ok;
+        }
+
+        // 3. Database::loadTriggerCollections() pre-populated relationName -> zero Trigger::loadProperties() queries
+        state->triggerPropertiesQueries = 0;
+        DMLTriggerPtr trg = db->getDMLTriggers()->findByName("TRG_NO_PK_BI");
+        ok = check(trg != nullptr && trg->getRelationName() == "NO_PK_TBL"
+            && state->triggerPropertiesQueries == 0,
+            "Database::loadTriggerCollections primes trigger relationName with zero per-trigger queries") && ok;
+
+        // 4. Single-pass Database::loadIndexCollections()
+        ok = check(state->indexCollectionQueries == 1
+            && db->getIndices()->findByName("IDX_USER_ONLY") != nullptr
+            && db->getIndices()->findByName("PK_TBL_IDX") != nullptr
+            && db->getSysIndices()->findByName("PK_TBL_IDX") != nullptr
+            && db->getSysIndices()->findByName("IDX_USER_ONLY") == nullptr
+            && db->getUsrIndices()->findByName("IDX_USER_ONLY") != nullptr,
+            "Database::loadIndexCollections loads all index collections in one SQL query") && ok;
+
+        // 5. Decoupled MON$TRANSACTIONS in Database::getInfo()
+        state->activeTransactionQueries = 0;
+        (void)db->getInfo();
+        ok = check(state->activeTransactionQueries == 0,
+            "Database::getInfo() does not query MON$TRANSACTIONS") && ok;
+        const auto& txs = db->getInfo(true).getActiveTransactions();
+        ok = check(state->activeTransactionQueries == 1
+            && txs.size() == 1 && txs[0].id == 42,
+            "Database::getInfo(true) loads active transactions on demand") && ok;
+    }
 
     // 2. DataGridRows behavior without vs. with RDB$DB_KEY
     auto mockDalDb = std::dynamic_pointer_cast<MockCatalogDatabase>(db->getDALDatabase());
