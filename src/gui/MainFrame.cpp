@@ -326,9 +326,11 @@ void MainFrame::buildMainMenu()
     menuBarM->Append(helpMenu, _("&Help"));
     SetMenuBar(menuBarM);
 
-    // update checkboxes
-    config().setValue("HideDisconnectedServers", false);
-    config().setValue("HideDisconnectedDatabases", false);
+    // update checkboxes without triggering redundant disk writes on startup
+    if (config().get("HideDisconnectedServers", false))
+        config().setValue("HideDisconnectedServers", false);
+    if (config().get("HideDisconnectedDatabases", false))
+        config().setValue("HideDisconnectedDatabases", false);
     if (config().get("showStatusBar", true))
     {
         CreateStatusBar();

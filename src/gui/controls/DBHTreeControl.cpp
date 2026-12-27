@@ -242,6 +242,7 @@ public:
 
 DBHTreeImages::DBHTreeImages()
 {
+    artIdsM.reserve(66);
     addImage(ART_Object);
     addImage(ART_Column);
     addImage(ART_CharacterSet);
@@ -325,8 +326,6 @@ DBHTreeImages::DBHTreeImages()
 
 void DBHTreeImages::addImage(const wxArtID& art)
 {
-    if (!getBundle(art, 16).IsOk())
-        return;
     artIdIndicesM[art] = static_cast<int>(artIdsM.size());
     artIdsM.push_back(art);
 }
@@ -342,6 +341,7 @@ int DBHTreeImages::getImageIndex(const wxArtID& id) const
 wxVector<wxBitmapBundle> DBHTreeImages::getBundles(int logicalSize) const
 {
     wxVector<wxBitmapBundle> bundles;
+    bundles.reserve(artIdsM.size());
     for (const wxArtID& art : artIdsM)
         bundles.push_back(getBundle(art, logicalSize));
     return bundles;
