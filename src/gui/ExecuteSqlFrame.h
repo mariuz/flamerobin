@@ -61,6 +61,7 @@ class SqlEditor: public SearchableEditor
 private:
     // created when it is used for the first time, owned by this window
     CompletionPopup* completionPopupM;
+    bool hasActiveHighlightsM = false;
 
     void setup();
 public:
@@ -156,7 +157,8 @@ private:
     typedef enum { ttNormal, ttSql, ttError } TextType;
     void log(wxString s, TextType type = ttNormal);     // write messages to textbox
     void clearLogBeforeExecution();
-    void flushLogView();    // repaint log + plan views before a blocking call (#747)
+    void flushLogView(bool force = false); // repaint visible log + plan views before a blocking call (#747)
+    LogFlushThrottler logFlushThrottlerM;
 
     int sessionStatsRunCounterM = 0;
     int currentRunStatementIndexM = 0;
@@ -188,6 +190,10 @@ private:
     bool highlightWordUnderCaret = true; // use word under caret if no text is selected?
     bool highlightWordTextMatchCase = false; //use sensitive search?
     bool inHighlightUpdateM = false; // reentrancy guard for OnSqlEditUpdateUI
+    wxString pendingHighlightWordM;
+    wxString lastHighlightedWordM;
+    int lastHighlightRangeStartM = -1;
+    int lastHighlightRangeEndM = -1;
     bool inParseStatementsM = false; // reentrancy guard for parseStatements yields
     std::thread executionWorkerM;
     std::atomic<bool> cancelExecutionM{false};
@@ -242,17 +248,20 @@ private:
     bool profilerCheckedM;
     bool profilerAvailableM;
 
-    // blob-editor and filter-debounce timers
+    // blob-editor, filter-debounce, and highlight-debounce timers
     enum {
         TIMER_ID_UPDATE_BLOB = 1,
-        TIMER_ID_FILTER_DEBOUNCE = 2
+        TIMER_ID_FILTER_DEBOUNCE = 2,
+        TIMER_ID_HIGHLIGHT_DEBOUNCE = 3
     };
     wxTimer timerBlobEditorM;
     wxTimer timerFilterDebounceM;
+    wxTimer timerHighlightDebounceM;
     // blob-editor dialog
     EditBlobDialog* editBlobDlgM;
     // blob-editor event
     void OnBlobEditorUpdate(wxTimerEvent& event);
+    void OnHighlightDebounceTimer(wxTimerEvent& event);
     // blob-editor function to update blob-editor value
     void closeBlobEditor(bool saveBlobValue);
     void updateBlobEditor();

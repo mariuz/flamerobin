@@ -220,6 +220,40 @@ int main(int argc, char** argv)
             "History lookup returns nullptr for statements not executed in current session") && ok;
     }
 
+    // Test 6: LogFlushThrottler and viewport-bounded highlight line window
+    {
+        LogFlushThrottler throttler(100);
+        ok = check(throttler.shouldFlush(1000, false),
+            "First flush is always allowed") && ok;
+        ok = check(!throttler.shouldFlush(1050, false),
+            "Flush within 100ms interval is throttled") && ok;
+        ok = check(throttler.shouldFlush(1050, true),
+            "Forced flush bypasses throttle interval") && ok;
+        ok = check(!throttler.shouldFlush(1100, false),
+            "Throttle window restarts after forced flush") && ok;
+        ok = check(throttler.shouldFlush(1150, false),
+            "Flush allowed once 100ms has elapsed") && ok;
+        throttler.reset();
+        ok = check(throttler.shouldFlush(1160, false),
+            "Reset allows immediate next flush") && ok;
+
+        HighlightLineWindow emptyWin = computeHighlightLineWindow(0, 40, 0);
+        ok = check(emptyWin.firstLine == 0 && emptyWin.lastLine == 0,
+            "Empty document highlight window clamps to [0, 0]") && ok;
+
+        HighlightLineWindow topWin = computeHighlightLineWindow(5, 30, 1000, 20);
+        ok = check(topWin.firstLine == 0 && topWin.lastLine == 55,
+            "Top-of-document highlight window clamps firstLine to 0") && ok;
+
+        HighlightLineWindow midWin = computeHighlightLineWindow(500, 40, 1000, 20);
+        ok = check(midWin.firstLine == 480 && midWin.lastLine == 560,
+            "Mid-document highlight window bounds scan to viewport +/- margin") && ok;
+
+        HighlightLineWindow botWin = computeHighlightLineWindow(990, 40, 1000, 20);
+        ok = check(botWin.firstLine == 970 && botWin.lastLine == 999,
+            "Bottom-of-document highlight window clamps lastLine to totalLines - 1") && ok;
+    }
+
     std::cout << (ok ? "All StatsOutputModel tests PASSED.\n"
                      : "Some StatsOutputModel tests FAILED.\n");
     return ok ? 0 : 1;

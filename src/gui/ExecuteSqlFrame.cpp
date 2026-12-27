@@ -313,17 +313,17 @@ void SqlEditor::markText(int start, int end)
 void SqlEditor::highlightText(int start, int end)
 {
     SetIndicatorCurrent(0);
-    IndicatorSetStyle(0, wxSTC_INDIC_ROUNDBOX);
-    //TODO: If you don't like blue, please change to use global style configuration and send your patch
-    IndicatorSetForeground(0, wxColour(wxT("blue")));
     IndicatorFillRange(start, end - start);
+    hasActiveHighlightsM = true;
 }
 
 void SqlEditor::clearHighlights()
 {
+    if (!hasActiveHighlightsM)
+        return;
     SetIndicatorCurrent(0);
     IndicatorClearRange(0, GetTextLength());
-    Refresh();
+    hasActiveHighlightsM = false;
 }
 
 void SqlEditor::setChars(bool firebirdIdentifierOnly)
@@ -568,6 +568,10 @@ void SqlEditor::setupStyles()
     stylerManager().assignMargin(this);
     setKeywords(-1, -1);
     setChars(false);
+
+    // Configure word-occurrence highlight indicator once instead of per match
+    IndicatorSetStyle(0, wxSTC_INDIC_ROUNDBOX);
+    IndicatorSetForeground(0, wxColour(wxT("blue")));
 }
 
 class ScrollAtEnd
@@ -667,6 +671,7 @@ ExecuteSqlFrame::ExecuteSqlFrame(wxWindow* WXUNUSED(parent), int id,
 
     timerBlobEditorM.SetOwner(this, TIMER_ID_UPDATE_BLOB);
     timerFilterDebounceM.SetOwner(this, TIMER_ID_FILTER_DEBOUNCE);
+    timerHighlightDebounceM.SetOwner(this, TIMER_ID_HIGHLIGHT_DEBOUNCE);
 
     // first, in a tab the toolbar is a child of the contents
     panel_contents = new SqlEditorContents(this);
@@ -1336,6 +1341,7 @@ bool ExecuteSqlFrame::doCanClose()
 void ExecuteSqlFrame::doBeforeDestroy()
 {
     timerFilterDebounceM.Stop();
+    timerHighlightDebounceM.Stop();
     if (grid_data && grid_data->getDataGridTable())
     {
         grid_data->getDataGridTable()->stopBackgroundFilter();
@@ -1546,6 +1552,7 @@ BEGIN_EVENT_TABLE(ExecuteSqlFrame, wxFrame)
 
     EVT_TIMER(ExecuteSqlFrame::TIMER_ID_UPDATE_BLOB, ExecuteSqlFrame::OnBlobEditorUpdate)
     EVT_TIMER(ExecuteSqlFrame::TIMER_ID_FILTER_DEBOUNCE, ExecuteSqlFrame::OnFilterDebounceTimer)
+    EVT_TIMER(ExecuteSqlFrame::TIMER_ID_HIGHLIGHT_DEBOUNCE, ExecuteSqlFrame::OnHighlightDebounceTimer)
 END_EVENT_TABLE()
 
 // Avoiding the annoying thing that you cannot click inside the selection and have it deselected and have caret there
@@ -1609,23 +1616,44 @@ void ExecuteSqlFrame::OnSqlEditUpdateUI(wxStyledTextEvent& WXUNUSED(event))
     int wordStartPos = styled_text_ctrl_sql->WordStartPosition(p, true);
     int wordEndPos = styled_text_ctrl_sql->WordEndPosition(p, true);
 
+    wxString targetWord;
     if (styled_text_ctrl_sql->hasSelection())
     {
-        highlightOccurrences(styled_text_ctrl_sql->GetSelectedText());
+        targetWord = styled_text_ctrl_sql->GetSelectedText();
     }
     else if (highlightWordUnderCaret
         && p != wordStartPos && p != wordEndPos && wordStartPos != wordEndPos)
     {
-        wxString wordUnderCaret = styled_text_ctrl_sql->GetTextRange(wordStartPos, wordEndPos);
-        if (!wordUnderCaret.IsEmpty())
-            highlightOccurrences(wordUnderCaret);
-        else
-            styled_text_ctrl_sql->clearHighlights();
+        targetWord = styled_text_ctrl_sql->GetTextRange(wordStartPos, wordEndPos);
     }
-    else
+
+    if (targetWord.find_first_not_of(wxT(" \t\r\n")) == wxString::npos)
     {
+        timerHighlightDebounceM.Stop();
+        pendingHighlightWordM.Clear();
+        lastHighlightedWordM.Clear();
+        lastHighlightRangeStartM = -1;
+        lastHighlightRangeEndM = -1;
         styled_text_ctrl_sql->clearHighlights();
+        return;
     }
+
+    const HighlightLineWindow win = computeHighlightLineWindow(
+        styled_text_ctrl_sql->GetFirstVisibleLine(),
+        styled_text_ctrl_sql->LinesOnScreen(),
+        styled_text_ctrl_sql->GetLineCount());
+    const int scanStart = styled_text_ctrl_sql->PositionFromLine(win.firstLine);
+    const int scanEnd = styled_text_ctrl_sql->GetLineEndPosition(win.lastLine);
+
+    if (targetWord == lastHighlightedWordM
+        && scanStart == lastHighlightRangeStartM
+        && scanEnd == lastHighlightRangeEndM)
+    {
+        return;
+    }
+
+    pendingHighlightWordM = targetWord;
+    timerHighlightDebounceM.StartOnce(120);
 }
 
 //! returns true if there is a word in "wordlist" that starts with "word"
@@ -1700,20 +1728,17 @@ void ExecuteSqlFrame::OnSqlEditCharAdded(wxStyledTextEvent& event)
     {
         if (config().get("AutocompleteEnabled", true))
         {
-            #ifndef __WXGTK20__
             bool allow = config().get("autoCompleteQuoted", true);
             if (!allow)
             {
-                // needed since event that updates the style happens later
-                ::wxSafeYield();
+                // Synchronously lex up to the newly inserted character without
+                // pumping the event loop (replaces ::wxSafeYield()).
+                int lineNum = styled_text_ctrl_sql->LineFromPosition(pos - 1);
+                int lineStart = styled_text_ctrl_sql->PositionFromLine(lineNum);
+                styled_text_ctrl_sql->Colourise(lineStart, pos);
                 if (styled_text_ctrl_sql->GetStyleAt(pos - 1) != 7)   // not in quotes
                     allow = true;
             }
-            #else
-            bool allow = true;  // ::wxSafeYield kills the focus on gtk2
-                                // so, until we make a parser to detect whether we're
-                                // inside quotes or not - this #ifdef stays
-            #endif
             if (allow)
             {
                 if (styled_text_ctrl_sql->CallTipActive())
@@ -1742,6 +1767,9 @@ void ExecuteSqlFrame::OnSqlEditCharAdded(wxStyledTextEvent& event)
 void ExecuteSqlFrame::OnSqlEditChanged(wxStyledTextEvent& WXUNUSED(event))
 {
     updateFrameTitleM = true;
+    lastHighlightedWordM.Clear();
+    lastHighlightRangeStartM = -1;
+    lastHighlightRangeEndM = -1;
 }
 
 void ExecuteSqlFrame::autoCompleteColumns(int pos, int len)
@@ -3818,6 +3846,7 @@ void ExecuteSqlFrame::clearLogBeforeExecution()
     currentRunStatementIndexM = 0;
     currentRunStatementTotalM = 1;
     executionRunStartedM = true;
+    logFlushThrottlerM.reset();
     clearStatsHistoryNavigationHighlight();
 
     if (config().get("SQLEditorClearStatsOnExecute", true) && styled_text_ctrl_stats)
@@ -5144,7 +5173,7 @@ bool ExecuteSqlFrame::commitTransaction()
     {
         log(_("Committing transaction..."));
         sae.scroll();
-        flushLogView();
+        flushLogView(true);
         {
             wxStopWatch sw;
             if (grid_data)
@@ -5275,7 +5304,7 @@ bool ExecuteSqlFrame::rollbackTransaction()
     {
         log(_("Rolling back the transaction..."));
         sae.scroll();
-        flushLogView();
+        flushLogView(true);
         {
             wxStopWatch sw;
             if (grid_data)
@@ -5780,19 +5809,26 @@ void ExecuteSqlFrame::log(wxString s, TextType type)
 //! visible first instead of appearing only after the frozen UI unblocks.
 //! Unlike Yield(), Update() only processes pending paint events for the
 //! window itself, so it cannot re-enter event handlers or destroy this frame.
-void ExecuteSqlFrame::flushLogView()
+void ExecuteSqlFrame::flushLogView(bool force)
 {
-    if (styled_text_ctrl_stats)
+    const bool effectiveForce = force || (currentRunStatementTotalM <= 1);
+    const int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    if (!logFlushThrottlerM.shouldFlush(nowMs, effectiveForce))
+        return;
+
+    if (styled_text_ctrl_stats && styled_text_ctrl_stats->IsShownOnScreen())
     {
         styled_text_ctrl_stats->Refresh();
         styled_text_ctrl_stats->Update();
     }
-    if (styled_text_ctrl_stats_history)
+    if (styled_text_ctrl_stats_history
+        && styled_text_ctrl_stats_history->IsShownOnScreen())
     {
         styled_text_ctrl_stats_history->Refresh();
         styled_text_ctrl_stats_history->Update();
     }
-    if (tree_query_plan)
+    if (tree_query_plan && tree_query_plan->IsShownOnScreen())
     {
         tree_query_plan->Refresh();
         tree_query_plan->Update();
@@ -5964,35 +6000,91 @@ const wxRect ExecuteSqlFrame::getDefaultRect() const
     return wxRect(-1, -1, 528, 486);
 }
 
+void ExecuteSqlFrame::OnHighlightDebounceTimer(wxTimerEvent& WXUNUSED(event))
+{
+    if (!highlightWordText || loadingM || !styled_text_ctrl_sql)
+        return;
+    if (inHighlightUpdateM)
+        return;
+
+    struct ReentrancyGuard {
+        bool& flagM;
+        explicit ReentrancyGuard(bool& flag) : flagM(flag) { flagM = true; }
+        ~ReentrancyGuard() { flagM = false; }
+    };
+    ReentrancyGuard guard(inHighlightUpdateM);
+
+    highlightOccurrences(pendingHighlightWordM);
+}
+
 void ExecuteSqlFrame::highlightOccurrences(const wxString& word)
 {
     if (word.find_first_not_of(wxT(" \t\r\n")) == wxString::npos)
+    {
+        styled_text_ctrl_sql->clearHighlights();
         return;
+    }
+
+    const int wordByteLen = static_cast<int>(word.ToUTF8().length());
+    if (wordByteLen <= 0)
+    {
+        styled_text_ctrl_sql->clearHighlights();
+        return;
+    }
+
+    const HighlightLineWindow win = computeHighlightLineWindow(
+        styled_text_ctrl_sql->GetFirstVisibleLine(),
+        styled_text_ctrl_sql->LinesOnScreen(),
+        styled_text_ctrl_sql->GetLineCount());
+    const int scanStart = styled_text_ctrl_sql->PositionFromLine(win.firstLine);
+    const int scanEnd = styled_text_ctrl_sql->GetLineEndPosition(win.lastLine);
+    const int textLen = styled_text_ctrl_sql->GetTextLength();
 
     wxWindowUpdateLocker noUpdates(styled_text_ctrl_sql);
     styled_text_ctrl_sql->clearHighlights();
 
-    int start = 0;
-    int end = 0;
-    int textLen = styled_text_ctrl_sql->GetTextLength();
-    int flags = (highlightWordTextMatchCase ? wxSTC_FIND_MATCHCASE : 0);
+    constexpr int kMaxHighlights = 500;
+    const int flags = (highlightWordTextMatchCase ? wxSTC_FIND_MATCHCASE : 0);
+    int pos = scanStart;
     int occurrenceCount = 0;
 
-    while (end < textLen)
+    while (pos < scanEnd && occurrenceCount < kMaxHighlights)
     {
-        start = styled_text_ctrl_sql->FindText(end, textLen, word, flags);
+        int start = styled_text_ctrl_sql->FindText(pos, scanEnd, word, flags);
         if (start == wxSTC_INVALID_POSITION)
             break;
-        end = start + word.length();
+        int end = start + wordByteLen;
         if (end <= start) // safety: prevent infinite loop
             break;
         styled_text_ctrl_sql->highlightText(start, end);
+        pos = end;
         occurrenceCount++;
     }
 
-    // If fewer than two occurrences, clear (highlighting a single match looks weird)
-    if (occurrenceCount < 2)
+    // If only one match appeared in the visible window on a moderately sized
+    // script, check whether another match exists elsewhere in the document
+    // before clearing the single highlight.
+    bool hasMultiple = (occurrenceCount >= 2);
+    if (occurrenceCount == 1 && textLen <= 256 * 1024)
+    {
+        if (scanStart > 0
+            && styled_text_ctrl_sql->FindText(0, scanStart, word, flags) != wxSTC_INVALID_POSITION)
+        {
+            hasMultiple = true;
+        }
+        else if (scanEnd < textLen
+            && styled_text_ctrl_sql->FindText(scanEnd, textLen, word, flags) != wxSTC_INVALID_POSITION)
+        {
+            hasMultiple = true;
+        }
+    }
+
+    if (!hasMultiple)
         styled_text_ctrl_sql->clearHighlights();
+
+    lastHighlightedWordM = word;
+    lastHighlightRangeStartM = scanStart;
+    lastHighlightRangeEndM = scanEnd;
 }
 
 bool ExecuteSqlFrame::Show(bool show)
