@@ -113,6 +113,41 @@ int main(int argc, char** argv)
         ok = check(processed.Contains("key === 'PageDown'"), "handles PageDown key") && ok;
     }
 
+    // Test 5: Fast-path for HTML without SVG icons and cached repeat SVG embedding
+    {
+        std::cout << "Test 5: embedSvgIconsInHtml fast-path and cached repeat calls..." << std::endl;
+        wxString plainHtml = "<html><head><title>Plain</title></head><body><p>No icons</p></body></html>";
+        ok = check(PrintableHtmlWindow::embedSvgIconsInHtml(plainHtml) == plainHtml,
+            "HTML without .svg references returns unchanged via fast-path") && ok;
+
+        wxString templatesPath = config().getHtmlTemplatesPath();
+        wxString iconHtml = wxString::Format(
+            "<html><head></head><body><img src=\"%sok2.svg\"></body></html>",
+            templatesPath);
+        wxString first = PrintableHtmlWindow::embedSvgIconsInHtml(iconHtml);
+        wxString second = PrintableHtmlWindow::embedSvgIconsInHtml(iconHtml);
+        ok = check(first == second && first.Contains("data:image/svg+xml;base64,"),
+            "Repeated embedSvgIconsInHtml calls produce identical cached base64 output") && ok;
+
+        // Large body (>8 KB) still gets single-pass head injection cleanly
+        wxString largeBody(16384, 'x');
+        wxString largeHtml = "<html><HEAD><title>Large</title></HEAD><body>" + largeBody + "</body></html>";
+        wxString processedLarge = PrintableHtmlWindow::prepareHtmlForDisplay(largeHtml);
+        ok = check(processedLarge.Contains("X-UA-Compatible")
+            && processedLarge.Contains("<style>")
+            && processedLarge.Contains("fr://next_tab")
+            && processedLarge.Contains(largeBody),
+            "Large HTML with uppercase <HEAD> receives meta, CSS, and script injection") && ok;
+
+        // HTML without <head> prepends CSS + script
+        wxString headless = "<body><p>Fragment</p></body>";
+        wxString processedHeadless = PrintableHtmlWindow::prepareHtmlForDisplay(headless);
+        ok = check(processedHeadless.Contains("<style>")
+            && processedHeadless.Contains("fr://next_tab")
+            && processedHeadless.EndsWith(headless),
+            "Headless HTML fragment receives prepended CSS and script") && ok;
+    }
+
     if (ok)
     {
         std::cout << "All PrintableHtmlWindow SVG icon tests PASSED." << std::endl;

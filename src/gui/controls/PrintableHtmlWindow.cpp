@@ -30,6 +30,9 @@
     #include "wx/wx.h"
 #endif
 
+#include <map>
+#include <vector>
+
 #include <wx/clipbrd.h>
 #include <wx/file.h>
 #include <wx/filedlg.h>
@@ -244,53 +247,86 @@ void PrintableHtmlWindow::OnKeyDown(wxKeyEvent& event)
 
 wxString PrintableHtmlWindow::embedSvgIconsInHtml(const wxString& html)
 {
-    wxString result = html;
-    wxString templatesPath = config().getHtmlTemplatesPath();
-    wxString templatesPathForward = templatesPath;
-    templatesPathForward.Replace("\\", "/");
-    while (templatesPathForward.EndsWith("/"))
-        templatesPathForward.RemoveLast();
+    if (html.Find(".svg") == wxNOT_FOUND)
+        return html;
 
-    static const char* const svgFiles[] = {
-        "ok2.svg", "ok.svg", "redx.svg", "drop.svg", "view.svg", "compute.svg"
+    struct CachedSvgIcon
+    {
+        wxString fileName;
+        wxString dataUri;
+        wxString fileTripleSlash;
+        wxString fileDoubleSlash;
+        wxString forwardPath;
+        wxString rawPathBackslash;
     };
 
-    for (const char* iconName : svgFiles)
+    wxString templatesPath = config().getHtmlTemplatesPath();
+    static std::map<wxString, std::vector<CachedSvgIcon>> iconCache;
+
+    auto cacheIt = iconCache.find(templatesPath);
+    if (cacheIt == iconCache.end())
     {
-        wxString iconFileName = wxString::FromUTF8(iconName);
-        wxString iconPath = wxFileName(templatesPath, iconFileName).GetFullPath();
+        wxString templatesPathForward = templatesPath;
+        templatesPathForward.Replace("\\", "/");
+        while (templatesPathForward.EndsWith("/"))
+            templatesPathForward.RemoveLast();
 
-        wxFile f(iconPath, wxFile::read);
-        if (!f.IsOpened())
+        wxString rawBaseBackslash = templatesPath;
+        if (!rawBaseBackslash.EndsWith("\\") && !rawBaseBackslash.EndsWith("/"))
+            rawBaseBackslash += "\\";
+
+        static const char* const svgFiles[] = {
+            "ok2.svg", "ok.svg", "redx.svg", "drop.svg", "view.svg", "compute.svg"
+        };
+
+        std::vector<CachedSvgIcon> icons;
+        icons.reserve(sizeof(svgFiles) / sizeof(svgFiles[0]));
+
+        for (const char* iconName : svgFiles)
+        {
+            wxString iconFileName = wxString::FromUTF8(iconName);
+            wxString iconPath = wxFileName(templatesPath, iconFileName).GetFullPath();
+
+            wxFile f(iconPath, wxFile::read);
+            if (!f.IsOpened())
+                continue;
+
+            wxFileOffset len = f.Length();
+            if (len <= 0)
+                continue;
+
+            wxCharBuffer buf(len);
+            if (f.Read(buf.data(), len) != len)
+                continue;
+
+            CachedSvgIcon entry;
+            entry.fileName = iconFileName;
+            entry.dataUri = "data:image/svg+xml;base64," + wxBase64Encode(buf.data(), len);
+            entry.forwardPath = templatesPathForward + "/" + iconFileName;
+            entry.fileTripleSlash = "file:///" + entry.forwardPath;
+            entry.fileDoubleSlash = "file://" + entry.forwardPath;
+            entry.rawPathBackslash = rawBaseBackslash + iconFileName;
+            icons.push_back(std::move(entry));
+        }
+
+        cacheIt = iconCache.emplace(templatesPath, std::move(icons)).first;
+    }
+
+    wxString result = html;
+    for (const CachedSvgIcon& icon : cacheIt->second)
+    {
+        if (result.Find(icon.fileName) == wxNOT_FOUND)
             continue;
 
-        wxFileOffset len = f.Length();
-        if (len <= 0)
-            continue;
-
-        wxCharBuffer buf(len);
-        if (f.Read(buf.data(), len) != len)
-            continue;
-
-        wxString b64 = wxBase64Encode(buf.data(), len);
-        wxString dataUri = "data:image/svg+xml;base64," + b64;
-
-        // Replace all variants of the icon URL pointing to this SVG
+        // Replace all variants of the icon URL pointing to this SVG:
         // 1. file:///path/to/templates/icon.svg
         // 2. file://path/to/templates/icon.svg
         // 3. /path/to/templates/icon.svg or C:/path/to/templates/icon.svg
         // 4. Raw template path with backslashes
-        wxString rawPathBackslash = templatesPath;
-        if (!rawPathBackslash.EndsWith("\\") && !rawPathBackslash.EndsWith("/"))
-            rawPathBackslash += "\\";
-        rawPathBackslash += iconFileName;
-
-        wxString forwardPath = templatesPathForward + "/" + iconFileName;
-
-        result.Replace("file:///" + forwardPath, dataUri);
-        result.Replace("file://" + forwardPath, dataUri);
-        result.Replace(forwardPath, dataUri);
-        result.Replace(rawPathBackslash, dataUri);
+        result.Replace(icon.fileTripleSlash, icon.dataUri);
+        result.Replace(icon.fileDoubleSlash, icon.dataUri);
+        result.Replace(icon.forwardPath, icon.dataUri);
+        result.Replace(icon.rawPathBackslash, icon.dataUri);
     }
 
     return result;
@@ -302,39 +338,65 @@ wxString PrintableHtmlWindow::prepareHtmlForDisplay(const wxString& html)
 
     // Convert templates path to a file:// URL format
     wxString templatesPath = config().getHtmlTemplatesPath();
-    wxString fileUrl = templatesPath;
-    fileUrl.Replace("\\", "/");
-    if (!fileUrl.StartsWith("/"))
-        fileUrl = "file:///" + fileUrl;
-    else
-        fileUrl = "file://" + fileUrl;
-
     wxString templatesPathForward = templatesPath;
     templatesPathForward.Replace("\\", "/");
 
-    // Standardize all template path separators in the HTML to forward slashes
-    processedHtml.Replace(templatesPath, templatesPathForward);
+    if (!templatesPathForward.empty()
+        && (processedHtml.Find(templatesPathForward) != wxNOT_FOUND
+            || (templatesPath != templatesPathForward
+                && processedHtml.Find(templatesPath) != wxNOT_FOUND)))
+    {
+        wxString fileUrl = templatesPathForward;
+        if (!fileUrl.StartsWith("/"))
+            fileUrl = "file:///" + fileUrl;
+        else
+            fileUrl = "file://" + fileUrl;
 
-    // Strip any existing file:// or file:/// prefixes to prevent double prefixing
-    processedHtml.Replace("file:///" + templatesPathForward, templatesPathForward);
-    processedHtml.Replace("file://" + templatesPathForward, templatesPathForward);
+        // Standardize all template path separators in the HTML to forward slashes
+        if (templatesPath != templatesPathForward)
+            processedHtml.Replace(templatesPath, templatesPathForward);
 
-    // Convert all raw template paths to file:// URLs
-    processedHtml.Replace(templatesPathForward, fileUrl);
+        // Strip any existing file:// or file:/// prefixes to prevent double prefixing
+        processedHtml.Replace("file:///" + templatesPathForward, templatesPathForward);
+        processedHtml.Replace("file://" + templatesPathForward, templatesPathForward);
+
+        // Convert all raw template paths to file:// URLs
+        processedHtml.Replace(templatesPathForward, fileUrl);
+    }
 
     // Embed SVG icons as data:image/svg+xml;base64 URIs so that Internet Explorer /
     // MSHTML webviews and systems without Edge WebView2 can reliably render SVG icons
     // without security zone blocks on local file:// SVG references in <img> tags.
     processedHtml = embedSvgIconsInHtml(processedHtml);
 
+    // Search only a bounded prefix for <head> and </head> instead of calling
+    // Lower() across the entire HTML document multiple times.
+    constexpr wxString::size_type kHeadSearchLimit = 8192;
+    wxString headPrefixLower = processedHtml.Left(kHeadSearchLimit).Lower();
+
     // Ensure X-UA-Compatible IE=edge is present in <head> for MSHTML/IE compatibility
-    const wxString xUaCompatible = "<meta http-equiv=\"X-UA-Compatible\" content=\"IE=edge\">\n";
-    wxString::size_type headTagPos = processedHtml.Lower().find("<head>");
-    if (headTagPos != wxString::npos)
+    const wxString xUaCompatible = "\n<meta http-equiv=\"X-UA-Compatible\" content=\"IE=edge\">\n";
+    wxString::size_type headTagPos = headPrefixLower.find("<head>");
+    wxString::size_type headEndPos = headPrefixLower.find("</head>");
+    if (headEndPos == wxString::npos && processedHtml.length() > kHeadSearchLimit)
     {
-        headTagPos += 6;
-        if (!processedHtml.Lower().Contains("x-ua-compatible"))
-            processedHtml.insert(headTagPos, "\n" + xUaCompatible);
+        wxString fullLower = processedHtml.Lower();
+        if (headTagPos == wxString::npos)
+            headTagPos = fullLower.find("<head>");
+        headEndPos = fullLower.find("</head>");
+        if (headTagPos != wxString::npos && !fullLower.Contains("x-ua-compatible"))
+        {
+            processedHtml.insert(headTagPos + 6, xUaCompatible);
+            if (headEndPos != wxString::npos && headEndPos >= headTagPos + 6)
+                headEndPos += xUaCompatible.length();
+        }
+    }
+    else if (headTagPos != wxString::npos
+        && !headPrefixLower.Contains("x-ua-compatible"))
+    {
+        processedHtml.insert(headTagPos + 6, xUaCompatible);
+        if (headEndPos != wxString::npos && headEndPos >= headTagPos + 6)
+            headEndPos += xUaCompatible.length();
     }
 
     // Construct and inject a modern, responsive CSS stylesheet
@@ -482,18 +544,11 @@ wxString PrintableHtmlWindow::prepareHtmlForDisplay(const wxString& html)
         "}, true);\n"
         "</script>\n";
 
-    wxString::size_type headPos = processedHtml.Lower().find("</head>");
-    if (headPos != wxString::npos)
-    {
-        processedHtml.insert(headPos, jsScript);
-        headPos = processedHtml.Lower().find("</head>");
-        processedHtml.insert(headPos, css);
-    }
+    wxString headInject = css + jsScript;
+    if (headEndPos != wxString::npos)
+        processedHtml.insert(headEndPos, headInject);
     else
-    {
-        processedHtml.insert(0, jsScript);
-        processedHtml.insert(0, css);
-    }
+        processedHtml.insert(0, headInject);
 
     return processedHtml;
 }
