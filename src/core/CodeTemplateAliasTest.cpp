@@ -206,6 +206,59 @@ int main(int argc, char** argv)
         }
     }
 
+    // 7. Short-circuit evaluation of {%if%}, {%ifeq%}, and {%ifcontains%}
+    // Taken branch executes side effects; untaken branches must NOT be expanded.
+    {
+        wxString out;
+        tp.processTemplateText(out,
+            "{%if:true:{%setconf:shortcircuit/taken:RAN%}YES:NO%}", 0, 0);
+        ok = check(out == "YES"
+            && tp.getConfig().keyExists("shortcircuit/taken"),
+            "{%if:true:...%} evaluates taken branch") && ok;
+
+        out.Clear();
+        tp.processTemplateText(out,
+            "{%if:true:YES:{%setconf:shortcircuit/if_false:RAN%}NO%}", 0, 0);
+        ok = check(out == "YES"
+            && !tp.getConfig().keyExists("shortcircuit/if_false"),
+            "{%if:true:...%} skips false branch evaluation") && ok;
+
+        out.Clear();
+        tp.processTemplateText(out,
+            "{%if:false:{%setconf:shortcircuit/if_true:RAN%}YES:NO%}", 0, 0);
+        ok = check(out == "NO"
+            && !tp.getConfig().keyExists("shortcircuit/if_true"),
+            "{%if:false:...%} skips true branch evaluation") && ok;
+
+        out.Clear();
+        tp.processTemplateText(out,
+            "{%ifeq:abc:abc:EQ:{%setconf:shortcircuit/ifeq_false:RAN%}NEQ%}", 0, 0);
+        ok = check(out == "EQ"
+            && !tp.getConfig().keyExists("shortcircuit/ifeq_false"),
+            "{%ifeq%} equal skips false branch evaluation") && ok;
+
+        out.Clear();
+        tp.processTemplateText(out,
+            "{%ifeq:abc:xyz:{%setconf:shortcircuit/ifeq_true:RAN%}EQ:NEQ%}", 0, 0);
+        ok = check(out == "NEQ"
+            && !tp.getConfig().keyExists("shortcircuit/ifeq_true"),
+            "{%ifeq%} unequal skips true branch evaluation") && ok;
+
+        out.Clear();
+        tp.processTemplateText(out,
+            "{%ifcontains:a, b, c:b:FOUND:{%setconf:shortcircuit/ifc_false:RAN%}MISS%}", 0, 0);
+        ok = check(out == "FOUND"
+            && !tp.getConfig().keyExists("shortcircuit/ifc_false"),
+            "{%ifcontains%} match skips false branch evaluation") && ok;
+
+        out.Clear();
+        tp.processTemplateText(out,
+            "{%ifcontains:a, b, c:z:{%setconf:shortcircuit/ifc_true:RAN%}FOUND:MISS%}", 0, 0);
+        ok = check(out == "MISS"
+            && !tp.getConfig().keyExists("shortcircuit/ifc_true"),
+            "{%ifcontains%} miss skips true branch evaluation") && ok;
+    }
+
     wxRemoveFile(tmpConfig.GetFullPath());
     if (wxFileExists(appConf))
         wxRemoveFile(appConf);

@@ -149,40 +149,31 @@ void TemplateProcessor::processCommand(const wxString& cmdName,
     // {%if:<term>:<true output>[:<false output>]%}
     // If <term> equals true expands to <true output>, otherwise
     // expands to <false output> (or an empty string).
+    // Evaluates only the taken branch.
     else if (cmdName == "if" && (cmdParams.Count() >= 2))
     {
         wxString val;
         internalProcessTemplateText(val, cmdParams[0], object);
-
-        wxString trueText;
-        internalProcessTemplateText(trueText, cmdParams[1], object);
-        wxString falseText;
-        if (cmdParams.Count() >= 3)
-            internalProcessTemplateText(falseText, cmdParams.from(2), object);
         if (getStringAsBoolean(val))
-            processedText += trueText;
-        else
-            processedText += falseText;
+            internalProcessTemplateText(processedText, cmdParams[1], object);
+        else if (cmdParams.Count() >= 3)
+            internalProcessTemplateText(processedText, cmdParams.from(2), object);
     }
 
     // {%ifeq:<left term>:<right term>:<true output>[:<false output>]%}
     // If <left term> equals <right term> expands to <true output>, otherwise
     // expands to <false output> (or an empty string).
+    // Evaluates only the taken branch.
     else if (cmdName == "ifeq" && (cmdParams.Count() >= 3))
     {
         wxString val1;
         internalProcessTemplateText(val1, cmdParams[0], object);
         wxString val2;
         internalProcessTemplateText(val2, cmdParams[1], object);
-        wxString trueText;
-        internalProcessTemplateText(trueText, cmdParams[2], object);
-        wxString falseText;
-        if (cmdParams.Count() >= 4)
-            internalProcessTemplateText(falseText, cmdParams.from(3), object);
         if (val1 == val2)
-            processedText += trueText;
-        else
-            processedText += falseText;
+            internalProcessTemplateText(processedText, cmdParams[2], object);
+        else if (cmdParams.Count() >= 4)
+            internalProcessTemplateText(processedText, cmdParams.from(3), object);
     }
 
     // {%!:<input>%} or {%not:<input>%}
@@ -206,6 +197,7 @@ void TemplateProcessor::processCommand(const wxString& cmdName,
     // If <list> contains <term> expands to <true output>, otherwise
     // expands to <false output> (or an empty string).
     // <list> is a list of comma-separated values.
+    // Evaluates only the taken branch.
     else if (cmdName == "ifcontains" && (cmdParams.Count() >= 3))
     {
         wxString listStr;
@@ -215,15 +207,10 @@ void TemplateProcessor::processCommand(const wxString& cmdName,
             list[i] = list[i].Trim(true).Trim(false);
         wxString val2;
         internalProcessTemplateText(val2, cmdParams[1], object);
-        wxString trueText;
-        internalProcessTemplateText(trueText, cmdParams[2], object);
-        wxString falseText;
-        if (cmdParams.Count() >= 4)
-            internalProcessTemplateText(falseText, cmdParams.from(3), object);
         if (list.Index(val2) != wxNOT_FOUND)
-            processedText += trueText;
-        else
-            processedText += falseText;
+            internalProcessTemplateText(processedText, cmdParams[2], object);
+        else if (cmdParams.Count() >= 4)
+            internalProcessTemplateText(processedText, cmdParams.from(3), object);
     }
 
     // {%forall:<list>:<separator>:<text>%}
