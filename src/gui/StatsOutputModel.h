@@ -27,6 +27,7 @@
 #include <wx/string.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 enum class StatsStyle : int
@@ -185,5 +186,64 @@ std::vector<StatsFormattedLine> formatTableActivityGroup(
     const std::vector<StatsTableActivityItem>& items,
     bool defaultExpanded);
 } // namespace StatsFormatter
+
+// Throttles synchronous log/statistics repaints during multi-statement scripts
+// while still allowing forced immediate flushes on single-statement runs or
+// transaction commit/rollback (#747).
+class LogFlushThrottler
+{
+private:
+    int64_t lastFlushMsM = -1;
+    int64_t minIntervalMsM = 100;
+
+public:
+    explicit LogFlushThrottler(int64_t minIntervalMs = 100) noexcept
+        : minIntervalMsM(minIntervalMs)
+    {
+    }
+
+    void reset() noexcept { lastFlushMsM = -1; }
+
+    bool shouldFlush(int64_t nowMs, bool force = false) noexcept
+    {
+        if (force || lastFlushMsM < 0 || (nowMs - lastFlushMsM) >= minIntervalMsM)
+        {
+            lastFlushMsM = nowMs;
+            return true;
+        }
+        return false;
+    }
+};
+
+struct HighlightLineWindow
+{
+    int firstLine = 0;
+    int lastLine = 0;
+};
+
+// Computes the inclusive [firstLine, lastLine] window around the visible
+// viewport used to bound occurrence-highlighting scans on large SQL scripts.
+inline HighlightLineWindow computeHighlightLineWindow(
+    int firstVisibleLine, int linesOnScreen, int totalLines, int marginLines = 20) noexcept
+{
+    if (totalLines <= 0)
+        return { 0, 0 };
+    if (marginLines < 0)
+        marginLines = 0;
+
+    int first = firstVisibleLine - marginLines;
+    if (first < 0)
+        first = 0;
+    if (first >= totalLines)
+        first = totalLines - 1;
+
+    int last = firstVisibleLine + (linesOnScreen > 0 ? linesOnScreen : 0) + marginLines;
+    if (last < first)
+        last = first;
+    if (last >= totalLines)
+        last = totalLines - 1;
+
+    return { first, last };
+}
 
 #endif // FR_STATSOUTPUTMODEL_H

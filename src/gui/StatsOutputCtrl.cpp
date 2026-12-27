@@ -91,6 +91,7 @@ StatsOutputCtrl::StatsOutputCtrl(
     SetLexer(wxSTC_LEX_NULL);
     SetWrapMode(wxSTC_WRAP_WORD);
     SetReadOnly(true);
+    SetUndoCollection(false);
 
     SetMarginWidth(0, 0);
     SetMarginWidth(1, 0);

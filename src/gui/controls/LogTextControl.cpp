@@ -39,6 +39,7 @@ LogTextControl::LogTextControl(wxWindow *parent, wxWindowID id)
     : TextControl(parent, id)
 {
     SetReadOnly(true);
+    SetUndoCollection(false);
     setDefaultStyles();
 }
 
