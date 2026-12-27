@@ -26,6 +26,7 @@
 
 #include <wx/wx.h>
 #include <wx/image.h>
+#include <wx/timer.h>
 #include <wx/treectrl.h>
 #include <wx/aui/aui.h>
 
@@ -191,9 +192,11 @@ public:
         ID_button_prev,
         ID_button_next,
         ID_search_box,
-        ID_notebook
+        ID_notebook,
+        ID_timer_search_debounce
     };
     void OnSearchTextChange(wxCommandEvent& event);
+    void OnSearchDebounceTimer(wxTimerEvent& event);
     void OnSearchBoxEnter(wxCommandEvent& event);
     void OnButtonSearchClick(wxCommandEvent &event);
     void OnButtonPrevClick(wxCommandEvent &event);
@@ -303,6 +306,8 @@ protected:
     wxPanel* searchPanelM;
     wxBoxSizer* searchPanelSizerM;
     wxComboBox* searchBoxM;
+    wxTimer timerSearchDebounceM;
+    void performTreeSearch();
     wxBitmapButton* button_prev;
     wxBitmapButton* button_next;
     wxBitmapButton* button_advanced;

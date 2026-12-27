@@ -198,6 +198,7 @@ MainFrame::MainFrame(wxWindow* parent, int id, const wxString& title,
 #endif 
     searchBoxM = new wxComboBox(searchPanelM, ID_search_box, wxEmptyString,
         wxDefaultPosition, wxDefaultSize, choices, comboStyle);
+    timerSearchDebounceM.SetOwner(this, ID_timer_search_debounce);
     button_prev = new wxBitmapButton(searchPanelM, ID_button_prev,
         wxArtProvider::GetBitmapBundle(wxART_GO_BACK, wxART_BUTTON));
     button_next = new wxBitmapButton(searchPanelM, ID_button_next,
@@ -1096,6 +1097,7 @@ EVT_UPDATE_UI(Cmds::Menu_StartupDatabase, MainFrame::OnMenuUpdateIfDatabaseNotCo
 
     EVT_TEXT_ENTER(MainFrame::ID_search_box, MainFrame::OnSearchBoxEnter)
     EVT_TEXT(MainFrame::ID_search_box, MainFrame::OnSearchTextChange)
+    EVT_TIMER(MainFrame::ID_timer_search_debounce, MainFrame::OnSearchDebounceTimer)
     EVT_BUTTON(MainFrame::ID_button_advanced, MainFrame::OnButtonSearchClick)
     EVT_BUTTON(MainFrame::ID_button_prev, MainFrame::OnButtonPrevClick)
     EVT_BUTTON(MainFrame::ID_button_next, MainFrame::OnButtonNextClick)
@@ -1354,6 +1356,7 @@ void MainFrame::OnTreeItemActivate(wxTreeEvent& event)
 
 MainFrame::~MainFrame()
 {
+    timerSearchDebounceM.Stop();
     if (sqlTabsNotebookM)
         auiManagerM.UnInit();
     // the editors close before, but if one still shows its menu bar, attach
@@ -2992,9 +2995,20 @@ void MainFrame::OnMenuToggleSearchBar(wxCommandEvent& event)
     searchPanelSizerM->Layout();
 }
 
-void MainFrame::OnSearchTextChange(wxCommandEvent& WXUNUSED(event))
+void MainFrame::performTreeSearch()
 {
-    if (treeMainM->findText(searchBoxM->GetValue()))
+    if (!searchBoxM || !treeMainM)
+        return;
+
+    const wxString text = searchBoxM->GetValue();
+    if (text.IsEmpty())
+    {
+        searchBoxM->SetForegroundColour(
+            wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT));
+        return;
+    }
+
+    if (treeMainM->findText(text))
         searchBoxM->SetForegroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT));
     else
         searchBoxM->SetForegroundColour(*wxRED);
@@ -3003,8 +3017,32 @@ void MainFrame::OnSearchTextChange(wxCommandEvent& WXUNUSED(event))
         sb->SetStatusText(_("Hit ENTER to focus the tree."));
 }
 
+void MainFrame::OnSearchTextChange(wxCommandEvent& WXUNUSED(event))
+{
+    if (!searchBoxM)
+        return;
+    if (searchBoxM->GetValue().IsEmpty())
+    {
+        timerSearchDebounceM.Stop();
+        searchBoxM->SetForegroundColour(
+            wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT));
+        return;
+    }
+    timerSearchDebounceM.StartOnce(150);
+}
+
+void MainFrame::OnSearchDebounceTimer(wxTimerEvent& WXUNUSED(event))
+{
+    performTreeSearch();
+}
+
 void MainFrame::OnSearchBoxEnter(wxCommandEvent& WXUNUSED(event))
 {
+    if (timerSearchDebounceM.IsRunning())
+    {
+        timerSearchDebounceM.Stop();
+        performTreeSearch();
+    }
     wxString text = searchBoxM->GetValue();
     if (text.IsEmpty())
         return;

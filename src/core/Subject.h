@@ -25,6 +25,7 @@
 #define FR_SUBJECT_H
 
 #include <list>
+#include <unordered_map>
 #include <vector>
 
 class Observer;
@@ -36,6 +37,7 @@ private:
 
     unsigned int locksCountM;
     std::list<Observer*> observersM;
+    std::unordered_map<Observer*, std::list<Observer*>::iterator> observerIndexM;
     bool needsNotifyObjectsM;
 
     void detachAllObservers();

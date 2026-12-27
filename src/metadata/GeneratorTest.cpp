@@ -574,6 +574,62 @@ int main()
             "invalidate() forces reload of RDB$GENERATORS metadata on next access") && ok;
     }
 
+    // Test 6: MetadataCollection<T> O(1) findByName, O(N) setItems, sorted insert/remove/clear (Tier 2 #8)
+    {
+        DatabasePtr db(new Database());
+        GeneratorsPtr gens(new Generators(db));
+
+        wxArrayString initialNames;
+        constexpr int kItemCount = 3000;
+        for (int i = 0; i < kItemCount; ++i)
+            initialNames.Add(wxString::Format("GEN_%05d", i));
+        gens->setItems(initialNames);
+
+        GeneratorPtr firstPtr = gens->findByName("GEN_00000");
+        GeneratorPtr midPtr = gens->findByName("GEN_01500");
+        GeneratorPtr lastPtr = gens->findByName("GEN_02999");
+        ok = check(firstPtr != nullptr && midPtr != nullptr && lastPtr != nullptr
+            && gens->findByName("GEN_MISSING") == nullptr,
+            "MetadataCollection O(1) findByName resolves present and missing items") && ok;
+
+        // Trailing spaces in lookup match Identifier::equals() right-trim semantics
+        ok = check(gens->findByName("GEN_01500   ") == midPtr,
+            "MetadataCollection findByName matches trailing-space padded identifiers") && ok;
+
+        // Refresh preserving existing shared_ptr instances
+        wxArrayString refreshedNames;
+        refreshedNames.Add("GEN_00000");
+        refreshedNames.Add("GEN_01500");
+        refreshedNames.Add("GEN_NEW");
+        gens->setItems(refreshedNames);
+        ok = check(gens->findByName("GEN_00000") == firstPtr
+            && gens->findByName("GEN_01500") == midPtr
+            && gens->findByName("GEN_02999") == nullptr
+            && gens->findByName("GEN_NEW") != nullptr,
+            "MetadataCollection setItems preserves existing items and drops removed ones") && ok;
+
+        // Binary-search insert keeps items sorted and indexed
+        GeneratorPtr inserted = gens->insert("GEN_00500");
+        ok = check(gens->findByName("GEN_00500") == inserted,
+            "MetadataCollection insert updates O(1) name index") && ok;
+        std::vector<MetadataItem*> ordered;
+        gens->getChildren(ordered);
+        ok = check(ordered.size() == 4
+            && ordered[0]->getName_() == "GEN_00000"
+            && ordered[1]->getName_() == "GEN_00500"
+            && ordered[2]->getName_() == "GEN_01500"
+            && ordered[3]->getName_() == "GEN_NEW",
+            "MetadataCollection insert maintains alphabetical order") && ok;
+
+        // Remove and clear keep index consistent
+        gens->remove(inserted.get());
+        ok = check(gens->findByName("GEN_00500") == nullptr,
+            "MetadataCollection remove evicts item from O(1) name index") && ok;
+        gens->clear();
+        ok = check(gens->empty() && gens->findByName("GEN_00000") == nullptr,
+            "MetadataCollection clear empties O(1) name index") && ok;
+    }
+
     std::cout << (ok ? "All Generator tests PASSED.\n"
                      : "Some Generator tests FAILED.\n");
     return ok ? 0 : 1;

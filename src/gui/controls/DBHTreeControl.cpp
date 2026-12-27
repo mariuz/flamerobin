@@ -1356,11 +1356,17 @@ void DBHTreeItemData::update(Subject*)
                         childId = treeM->PrependItem(id, tivChild.getNodeText(),
                             tivChild.getNodeImage(), -1, newItem);
                     }
-                    // setObservedMetadata() calls attachObserver(), which
-                    // calls update() on the newly created child node.
-                    // This runs update() once in collapsed mode, setting the
-                    // has-children state and expander button correctly.
-                    newItem->setObservedMetadata(*itChild, true);
+                    // Attach observer without triggering a redundant second
+                    // update()/acceptVisitor() pass: tivChild already computed
+                    // text, image, enabled state, bold, and expander state.
+                    newItem->setObservedMetadata(*itChild, false);
+                    updateTreeItemTextColour(treeM, childId,
+                        tivChild.getNodeEnabled());
+                    bool childShowExpander = tivChild.getShowChildren();
+                    if (Database* childDb = dynamic_cast<Database*>(*itChild))
+                        childShowExpander = childDb->isConnected();
+                    treeM->SetItemHasChildren(childId, childShowExpander);
+                    treeM->SetItemBold(childId, tivChild.getNodeTextBold());
                     // tree node data objects may optionally observe the settings
                     // cache object, for example to create / delete column and
                     // parameter nodes if the "ShowColumnsInTree" setting changes

@@ -52,11 +52,13 @@ Subject::~Subject()
 
 void Subject::attachObserver(Observer* observer, bool callUpdate)
 {
-    if (observer && observersM.end() == std::find(observersM.begin(),
-        observersM.end(), observer))
+    if (observer && observerIndexM.find(observer) == observerIndexM.end())
     {
         observer->addSubject(this);
         observersM.push_back(observer);
+        auto it = observersM.end();
+        --it;
+        observerIndexM.emplace(observer, it);
         if (callUpdate)
             observer->doUpdate(this);
     }
@@ -68,30 +70,32 @@ void Subject::detachObserver(Observer* observer)
         return;
 
     observer->removeSubject(this);
-    ObserverList::iterator it = find(observersM.begin(), observersM.end(),
-        observer);
-    if (it != observersM.end())
-        observersM.erase(it);
+    auto idxIt = observerIndexM.find(observer);
+    if (idxIt != observerIndexM.end())
+    {
+        observersM.erase(idxIt->second);
+        observerIndexM.erase(idxIt);
+    }
 }
 
 void Subject::detachAllObservers()
 {
-    ObserverList orig(observersM);
+    std::vector<Observer*> orig(observersM.begin(), observersM.end());
     // make sure there are no reentrancy problems
-    // loop over the items in the original list, but ignore all observers
-    // which have already been removed from the original list
-    for (ObserverList::iterator it = orig.begin(); it != orig.end(); ++it)
+    // loop over the items in the original snapshot, but ignore all observers
+    // which have already been removed from the subject
+    for (Observer* obs : orig)
     {
-        if (isObservedBy(*it))
-            (*it)->removeSubject(this);
+        if (isObservedBy(obs))
+            obs->removeSubject(this);
     }
     observersM.clear();
+    observerIndexM.clear();
 }
 
 bool Subject::isObservedBy(Observer* observer) const
 {
-    return observersM.end() != std::find(observersM.begin(),
-        observersM.end(), observer);
+    return observerIndexM.find(observer) != observerIndexM.end();
 }
 
 void Subject::notifyObservers()
@@ -100,14 +104,14 @@ void Subject::notifyObservers()
         needsNotifyObjectsM = true;
     else
     {
-        ObserverList orig(observersM);
+        std::vector<Observer*> orig(observersM.begin(), observersM.end());
         // make sure there are no reentrancy problems
-        // loop over the items in the original list, but ignore all observers
-        // which have already been removed from the original list
-        for (ObserverList::iterator it = orig.begin(); it != orig.end(); ++it)
+        // loop over the items in the original snapshot, but ignore all observers
+        // which have already been removed from the subject
+        for (Observer* obs : orig)
         {
-            if (isObservedBy(*it))
-                (*it)->doUpdate(this);
+            if (isObservedBy(obs))
+                obs->doUpdate(this);
         }
         needsNotifyObjectsM = false;
     }

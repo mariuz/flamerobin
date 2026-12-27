@@ -39,6 +39,8 @@
 // any raw pointer they hold to it.
 
 #include <iostream>
+#include <memory>
+#include <vector>
 
 // For compilers that support precompilation, includes "wx/wx.h".
 #include "wx/wxprec.h"
@@ -222,6 +224,81 @@ int main()
         s1.notifyObservers();
         ok = check(obs.updateCallCount == 3 && obs.lastUpdatedSubjectM == &s1,
             "notifyObservers() passes s1 to update(Subject*)") && ok;
+    }
+
+    // Test 7: O(1) indexed observer attach/notify/detach preserves notification
+    // order, handles self-detaching observers during notifyObservers(), and
+    // scales linearly across thousands of observers (Tier 2 #8).
+    {
+        TestSubject subject;
+        std::vector<int> order;
+
+        class OrderedObserver : public Observer
+        {
+        public:
+            int idM;
+            std::vector<int>& orderM;
+            bool selfDetachM;
+            OrderedObserver(int id, std::vector<int>& order, bool selfDetach = false)
+                : idM(id), orderM(order), selfDetachM(selfDetach) {}
+        protected:
+            void update(Subject* s) override
+            {
+                orderM.push_back(idM);
+                if (selfDetachM && s)
+                    s->detachObserver(this);
+            }
+        };
+
+        OrderedObserver o1(1, order, false);
+        OrderedObserver o2(2, order, true);
+        OrderedObserver o3(3, order, false);
+        subject.attachObserver(&o1, false);
+        subject.attachObserver(&o2, false);
+        subject.attachObserver(&o3, false);
+        // Duplicate attach must be a no-op
+        subject.attachObserver(&o2, false);
+
+        subject.notifyObservers();
+        ok = check(order.size() == 3 && order[0] == 1 && order[1] == 2 && order[2] == 3,
+            "notifyObservers preserves exact attach order") && ok;
+
+        order.clear();
+        subject.notifyObservers();
+        ok = check(order.size() == 2 && order[0] == 1 && order[1] == 3,
+            "self-detaching observer is removed cleanly and skipped on next notify") && ok;
+
+        subject.detachObserver(&o1);
+        subject.detachObserver(&o3);
+
+        // Scale test with 5,000 observers
+        constexpr int kCount = 5000;
+        std::vector<std::unique_ptr<SafeObserver>> many;
+        many.reserve(kCount);
+        for (int i = 0; i < kCount; ++i)
+        {
+            auto o = std::make_unique<SafeObserver>();
+            subject.attachObserver(o.get(), false);
+            many.push_back(std::move(o));
+        }
+        subject.notifyObservers();
+        bool allNotified = true;
+        for (const auto& o : many)
+        {
+            if (o->updateCallCount != 1)
+            {
+                allNotified = false;
+                break;
+            }
+        }
+        ok = check(allNotified, "5,000 observers all notified cleanly") && ok;
+
+        for (int i = 0; i < kCount; i += 2)
+            subject.detachObserver(many[static_cast<size_t>(i)].get());
+        subject.notifyObservers();
+        ok = check(many[0]->updateCallCount == 1 && many[1]->updateCallCount == 2
+            && many[kCount - 1]->updateCallCount == 2,
+            "detaching half of 5,000 observers leaves remaining half intact") && ok;
     }
 
     return ok ? 0 : 1;
