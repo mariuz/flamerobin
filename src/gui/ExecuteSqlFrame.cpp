@@ -1841,36 +1841,85 @@ void ExecuteSqlFrame::autoComplete(bool force)
 
     if (start != -1 && pos - start >= autoCompleteChars)
     {
+        const wxString prefix = styled_text_ctrl_sql->GetTextRange(start, pos);
+        const wxString prefixUpper = prefix.Upper();
+        auto upperLess = [](const wxString& one, const wxString& two)
+        {
+            return CaseUnsensitiveCompare(one, two) < 0;
+        };
+        auto hasPrefixMatch = [&](const std::vector<wxString>& words) -> bool
+        {
+            if (words.empty())
+                return false;
+            auto it = std::lower_bound(words.begin(), words.end(), prefix,
+                upperLess);
+            return it != words.end() && it->Upper().StartsWith(prefixUpper);
+        };
+
         IncompleteStatement is(databaseM, styled_text_ctrl_sql->GetText());
-        wxString queryCols = is.getObjectColumns("", pos, true);
-        wxArrayString as;
+        wxString queryCols = is.getObjectColumns("", pos, false);
+
+        if (queryCols.IsEmpty())
+        {
+            // GTK version crashes if nothing matches, so this check must be made for GTK
+            // For MSW, it doesn't crash but it flashes on the screen (also not very nice)
+            if (hasPrefixMatch(sortedKeywordsM))
+                styled_text_ctrl_sql->showCompletionList(pos - start, keywordsM);
+            return;
+        }
+
+        std::vector<wxString> colWords;
         wxStringTokenizer tkz1(queryCols, " ");
         while (tkz1.HasMoreTokens())
-            as.Add(tkz1.GetNextToken());
-        wxStringTokenizer tkz2(keywordsM, " ");
-        while (tkz2.HasMoreTokens())
-            as.Add(tkz2.GetNextToken());
+            colWords.push_back(tkz1.GetNextToken());
 
-        as.Sort(CaseUnsensitiveCompare);
+        std::sort(colWords.begin(), colWords.end(), upperLess);
+        colWords.erase(
+            std::unique(colWords.begin(), colWords.end(),
+                [](const wxString& a, const wxString& b)
+                {
+                    return CaseUnsensitiveCompare(a, b) == 0;
+                }),
+            colWords.end());
+
+        if (!hasPrefixMatch(colWords) && !hasPrefixMatch(sortedKeywordsM))
+            return;
 
         wxString combinedList;
-        wxString lastWordUpper;
-        for (size_t i = 0; i < as.GetCount(); ++i)
+        combinedList.Alloc(keywordsM.length() + queryCols.length() + 16);
+        size_t i = 0;
+        size_t j = 0;
+        auto appendWord = [&](const wxString& w)
         {
-            wxString currentUpper = as.Item(i).Upper();
-            if (currentUpper != lastWordUpper)
+            if (!combinedList.IsEmpty())
+                combinedList += " ";
+            combinedList += w;
+        };
+        while (i < sortedKeywordsM.size() && j < colWords.size())
+        {
+            int cmp = CaseUnsensitiveCompare(sortedKeywordsM[i], colWords[j]);
+            if (cmp < 0)
             {
-                combinedList += as.Item(i) + " ";
-                lastWordUpper = currentUpper;
+                appendWord(sortedKeywordsM[i++]);
+            }
+            else if (cmp > 0)
+            {
+                appendWord(colWords[j++]);
+            }
+            else
+            {
+                appendWord(colWords[j]);
+                ++i;
+                ++j;
             }
         }
-        if (!combinedList.IsEmpty())
-            combinedList.RemoveLast();
+        while (i < sortedKeywordsM.size())
+            appendWord(sortedKeywordsM[i++]);
+        while (j < colWords.size())
+            appendWord(colWords[j++]);
 
-        // GTK version crashes if nothing matches, so this check must be made for GTK
-        // For MSW, it doesn't crash but it flashes on the screen (also not very nice)
-        if (HasWord(styled_text_ctrl_sql->GetTextRange(start, pos), combinedList))
-            styled_text_ctrl_sql->showCompletionList(pos-start, combinedList);
+        if (!combinedList.IsEmpty())
+            styled_text_ctrl_sql->showCompletionList(pos - start, combinedList);
     }
 }
 
@@ -2870,10 +2919,9 @@ void ExecuteSqlFrame::OnMenuGridCancelFetchAll(wxCommandEvent& WXUNUSED(event))
 
 void ExecuteSqlFrame::OnMenuGridAutofitColumns(wxCommandEvent& WXUNUSED(event))
 {
-    // Issue #228: best-fit columns to their content. wxGrid::AutoSizeColumns
-    // measures the visible / fetched cells; on very large data sets this can
-    // be expensive, but it is initiated by the user so the cost is acceptable.
-    grid_data->AutoSizeColumns(false);
+    // Issue #228: best-fit columns to their content using bounded row sampling
+    // so autofit remains responsive on very large result sets.
+    grid_data->autoSizeColumnsSampled();
 }
 
 void ExecuteSqlFrame::OnMenuGridAutofitRows(wxCommandEvent& WXUNUSED(event))
@@ -5713,22 +5761,25 @@ void ExecuteSqlFrame::subjectRemoved(Subject* subject)
 
 static int CaseUnsensitiveCompare(const wxString& one, const wxString& two)
 {
-    // this would be the right solution, but it doesn't work well as it
-    // sorts the underscore character differently
-    // return one.CmpNoCase(two);
-
-    // we have to check for underscore first
-    int min = one.Length() > two.Length() ? two.Length() : one.Length();
-    for (int i = 0; i < min; ++i)
+    // Compare using upper-cased characters so '_' (95) consistently sorts
+    // after 'A'..'Z' (65..90), matching Scintilla's case-insensitive
+    // autocompletion ordering while providing a strict weak ordering for
+    // binary search and linear merge.
+    const size_t len1 = one.length();
+    const size_t len2 = two.length();
+    const size_t minLen = std::min(len1, len2);
+    for (size_t i = 0; i < minLen; ++i)
     {
-        if (one[i] == '_' && two[i] != '_')
-            return 1;
-        if (one[i] != '_' && two[i] == '_')
-            return -1;
-        if (one[i] != two[i])
-            return one.CmpNoCase(two);
+        wxUniChar c1 = wxToupper(one[i]);
+        wxUniChar c2 = wxToupper(two[i]);
+        if (c1 != c2)
+            return (c1 < c2) ? -1 : 1;
     }
-    return one.CmpNoCase(two);
+    if (len1 < len2)
+        return -1;
+    if (len1 > len2)
+        return 1;
+    return 0;
 }
 //! Creates a list for autocomplete feature
 
@@ -5759,10 +5810,25 @@ void ExecuteSqlFrame::setKeywords()
     // The list has to be sorted for autocomplete to work properly
     as.Sort(CaseUnsensitiveCompare);
 
+    sortedKeywordsM.clear();
+    sortedKeywordsM.reserve(as.GetCount());
     keywordsM.clear();                          // create final wxString from array
     keywordsM.Alloc(20480);     // preallocate 20kB
     for (size_t i = 0; i < as.GetCount(); ++i)  // separate words with spaces
-        keywordsM += as.Item(i) + " ";
+    {
+        const wxString& word = as.Item(i);
+        if (word.IsEmpty())
+            continue;
+        if (!sortedKeywordsM.empty()
+            && CaseUnsensitiveCompare(sortedKeywordsM.back(), word) == 0)
+        {
+            continue;
+        }
+        if (!keywordsM.IsEmpty())
+            keywordsM += " ";
+        keywordsM += word;
+        sortedKeywordsM.push_back(word);
+    }
 }
 
 //! logs all activity to text control

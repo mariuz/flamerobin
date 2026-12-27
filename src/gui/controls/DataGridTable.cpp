@@ -1242,17 +1242,8 @@ bool DataGridTable::compareRowIndices(size_t a, size_t b, int col, bool asc,
     if (nullA && nullB)
         return false;
 
-    wxString valA = rowsM.getCachedFieldValue(bufA, static_cast<unsigned>(col));
-    wxString valB = rowsM.getCachedFieldValue(bufB, static_cast<unsigned>(col));
-
-    double numA = 0, numB = 0;
-    bool isNumA = valA.ToDouble(&numA);
-    bool isNumB = valB.ToDouble(&numB);
-
-    if (isNumA && isNumB)
-        return asc ? (numA < numB) : (numA > numB);
-
-    int cmp = valA.CmpNoCase(valB);
+    int cmp = rowsM.compareCachedFieldValues(bufA, bufB,
+        static_cast<unsigned>(col));
     return asc ? (cmp < 0) : (cmp > 0);
 }
 

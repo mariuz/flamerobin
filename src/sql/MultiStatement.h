@@ -52,6 +52,9 @@ private:
     wxString::const_iterator oldPosM;
     wxString::const_iterator searchPosM;
     wxString::const_iterator lastPosM;
+    int oldOffsetM;
+    int searchOffsetM;
+    int lastOffsetM;
 
     bool atEndM;
     wxString sqlM;

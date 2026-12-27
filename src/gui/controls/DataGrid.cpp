@@ -233,7 +233,7 @@ void DataGrid::fetchData(bool readonly, bool startAsyncFetch)
     // autofit so the user can actually opt out. Default to true to match
     // existing behaviour (this call was previously unconditional).
     if (config().get("autofitColumnsOnExecute", true))
-        AutoSizeColumns(false);
+        autoSizeColumnsSampled();
     if (config().get("gridShowMultilineText", false))
         AutoSizeRows(false);
 
@@ -1524,6 +1524,135 @@ void DataGrid::OnGridCellLeftDClick(wxGridEvent& event)
         }
     }
     event.Skip();
+}
+
+void DataGrid::autoSizeColumnsSampled(int maxSampleRows)
+{
+    const int numCols = GetNumberCols();
+    const int numRows = GetNumberRows();
+    if (numCols <= 0)
+        return;
+
+    if (maxSampleRows <= 0 || numRows <= maxSampleRows)
+    {
+        AutoSizeColumns(false);
+        return;
+    }
+
+    DataGridTable* table = getDataGridTable();
+    if (!table)
+    {
+        AutoSizeColumns(false);
+        return;
+    }
+
+    // Collect a bounded set of sample rows: the first maxSampleRows rows
+    // plus currently visible viewport rows (if scrolled past the initial window).
+    int firstVisibleRow = -1;
+    int lastVisibleRow = -1;
+    if (wxWindow* gridWin = GetGridWindow())
+    {
+        wxSize clientSize = gridWin->GetClientSize();
+        if (clientSize.GetHeight() > 0)
+        {
+            int topY = 0;
+            int bottomY = 0;
+            CalcUnscrolledPosition(0, 0, nullptr, &topY);
+            CalcUnscrolledPosition(0, clientSize.GetHeight() - 1, nullptr, &bottomY);
+            firstVisibleRow = YToRow(topY, true);
+            lastVisibleRow = YToRow(bottomY, true);
+            if (firstVisibleRow < maxSampleRows)
+                firstVisibleRow = maxSampleRows;
+            if (lastVisibleRow >= numRows)
+                lastVisibleRow = numRows - 1;
+            if (lastVisibleRow - firstVisibleRow > maxSampleRows)
+                lastVisibleRow = firstVisibleRow + maxSampleRows;
+        }
+    }
+
+    const int minColWidth = std::max(GetColMinimalAcceptableWidth(), 24);
+    const int maxColWidth = 400;
+    const int cellPadding = 16;
+    const int headerPadding = 24;
+
+    wxClientDC dc(this);
+    const wxFont labelFont = GetLabelFont();
+    const wxFont cellFont = GetDefaultCellFont();
+
+    auto measureTextWidth = [&](const wxString& text, int limit) -> int
+    {
+        if (text.empty())
+            return 0;
+        // Avoid measuring huge strings that will certainly exceed the cap.
+        if (text.length() > 256 && text.Find('\n') == wxNOT_FOUND)
+            return limit;
+
+        int maxW = 0;
+        size_t pos = 0;
+        const size_t len = text.length();
+        while (pos < len)
+        {
+            size_t nl = text.find('\n', pos);
+            wxString line = (nl == wxString::npos)
+                ? text.Mid(pos) : text.Mid(pos, nl - pos);
+            if (line.length() > 256)
+                return limit;
+            wxCoord w = 0, h = 0;
+            dc.GetTextExtent(line, &w, &h);
+            if (w > maxW)
+            {
+                maxW = w;
+                if (maxW >= limit)
+                    return limit;
+            }
+            if (nl == wxString::npos)
+                break;
+            pos = nl + 1;
+        }
+        return maxW;
+    };
+
+    BeginBatch();
+    for (int col = 0; col < numCols; ++col)
+    {
+        dc.SetFont(labelFont);
+        int width = measureTextWidth(GetColLabelValue(col), maxColWidth)
+            + headerPadding;
+
+        if (width < maxColWidth)
+        {
+            dc.SetFont(cellFont);
+            const int headEnd = std::min(numRows, maxSampleRows);
+            for (int row = 0; row < headEnd && width < maxColWidth; ++row)
+            {
+                int cellW = measureTextWidth(table->GetValue(row, col),
+                    maxColWidth - cellPadding) + cellPadding;
+                if (cellW > width)
+                    width = cellW;
+            }
+            if (firstVisibleRow >= maxSampleRows
+                && lastVisibleRow >= firstVisibleRow
+                && width < maxColWidth)
+            {
+                for (int row = firstVisibleRow;
+                    row <= lastVisibleRow && width < maxColWidth; ++row)
+                {
+                    int cellW = measureTextWidth(table->GetValue(row, col),
+                        maxColWidth - cellPadding) + cellPadding;
+                    if (cellW > width)
+                        width = cellW;
+                }
+            }
+        }
+
+        if (width < minColWidth)
+            width = minColWidth;
+        else if (width > maxColWidth)
+            width = maxColWidth;
+
+        SetColSize(col, width);
+    }
+    EndBatch();
 }
 
 void DataGrid::autofitRows()
