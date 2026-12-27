@@ -68,6 +68,7 @@ DataGridTable::DataGridTable(fr::IStatementPtr s, Database* db)
     config().getValue("GridFetchAllRecords", fetchAllRowsM);
     maxRowToFetchM = 100;
     cellAttriM = new wxGridCellAttr();
+    refreshStyleCache();
 }
 
 DataGridTable::~DataGridTable()
@@ -88,6 +89,23 @@ void DataGridTable::setStatement(fr::IStatementPtr s)
 void DataGridTable::setNullFlag(bool isNull)
 {
     nullFlagM = isNull;
+}
+
+void DataGridTable::refreshStyleCache()
+{
+    if (FRStyle* defStyle = stylerManager().getDefaultStyle())
+    {
+        defaultFgColorM = defStyle->getfgColor();
+        defaultBgColorM = defStyle->getbgColor();
+        styleCacheValidM = true;
+    }
+    else
+    {
+        defaultFgColorM = wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT);
+        defaultBgColorM = wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOW);
+        styleCacheValidM = false;
+    }
+    readonlyBgColorM = frlayoutconfig().getReadonlyColour();
 }
 
 // implementation methods
@@ -554,6 +572,9 @@ wxGridCellAttr* DataGridTable::GetAttr(int row, int col,
     if (!useAttri)
         return wxGridTableBase::GetAttr(row, col, kind);
 
+    if (!styleCacheValidM)
+        refreshStyleCache();
+
     // text colour
     wxColour textCol;
     if (info.fieldNull || info.fieldNA)
@@ -561,8 +582,7 @@ wxGridCellAttr* DataGridTable::GetAttr(int row, int col,
     else if (info.fieldModified)
         textCol = *wxBLUE;
     else
-        //textCol = stylerManager().getDefaultStyle()->getfgColour() != 0 ? stylerManager().getDefaultStyle()->getfgColour() : wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT);
-        textCol = stylerManager().getDefaultStyle()->getfgColor();
+        textCol = defaultFgColorM;
     cellAttriM->SetTextColour(textCol);
 
     // background colour
@@ -572,10 +592,9 @@ wxGridCellAttr* DataGridTable::GetAttr(int row, int col,
     else if (info.rowInserted)
         bgCol = wxColour(235, 255, 200);
     else if (readOnlyM || info.fieldReadOnly || info.fieldBlob)
-        bgCol = frlayoutconfig().getReadonlyColour();
+        bgCol = readonlyBgColorM;
     else
-        //bgCol = stylerManager().getDefaultStyle()->getbgColour() != 0 ? stylerManager().getDefaultStyle()->getbgColour() : wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOW);
-        bgCol = stylerManager().getDefaultStyle()->getbgColor();
+        bgCol = defaultBgColorM;
     cellAttriM->SetBackgroundColour(bgCol);
 
     // text alignment
@@ -807,7 +826,7 @@ wxString DataGridTable::GetValue(int row, int col)
             return "[null]";
         // limit returned string to first line (speeds up output in grid) unless multiline display is enabled
         wxString s(rowsM.getFieldValue(realRow, col));
-        if (!config().get("gridShowMultilineText", false))
+        if (!GridCellFormats::get().showMultilineText())
         {
             size_t eol = s.find_first_of("\r\n");
             if (eol != wxString::npos)

@@ -91,6 +91,7 @@ void GridCellFormats::loadFromConfig()
     maxBlobKBytesM = config().get("DataGridFetchBlobAmount", 1);
     showBinaryBlobContentM = config().get("GridShowBinaryBlobs", false);
     showBlobContentM = config().get("DataGridFetchBlobs", true);
+    showMultilineTextM = config().get("gridShowMultilineText", false);
 }
 
 template<typename T>
@@ -514,6 +515,12 @@ bool GridCellFormats::showBlobContent()
 {
     ensureCacheValid();
     return showBlobContentM;
+}
+
+bool GridCellFormats::showMultilineText()
+{
+    ensureCacheValid();
+    return showMultilineTextM;
 }
 
 void GridCellFormats::warmCache()
@@ -1833,6 +1840,8 @@ public:
         fr::IStatementPtr statement, wxMBConv* converter, Database* db) override;
     virtual void setFromString(DataGridRowBuffer* buffer,
         const wxString& source);
+    virtual bool isBlob() const override { return true; }
+    virtual bool isTextualBlob() const override { return textualM; }
     bool isTextual() { return textualM; };
 };
 
@@ -2918,10 +2927,14 @@ fr::IStatementPtr DataGridRows::addWhereDAL(UniqueConstraint* uq, wxString& stm,
 
 bool DataGridRows::isBlobColumn(unsigned col, bool* pIsTextual)
 {
-    BlobColumnDef* bcd = dynamic_cast<BlobColumnDef *>(columnDefsM[col]);
-    if ((pIsTextual) && (bcd))
-        *pIsTextual = bcd->isTextual();
-    return (0 != bcd);
+    if (col >= columnDefsM.size())
+        return false;
+    const ResultsetColumnDef* def = columnDefsM[col];
+    if (!def->isBlob())
+        return false;
+    if (pIsTextual)
+        *pIsTextual = def->isTextualBlob();
+    return true;
 }
 
 fr::IBlobPtr DataGridRows::getBlob(unsigned row, unsigned col, bool validateBlob)

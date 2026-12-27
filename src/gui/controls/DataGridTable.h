@@ -71,6 +71,10 @@ private:
     bool canInsertRowsM;
 
     wxGridCellAttr* cellAttriM;
+    wxColour defaultFgColorM;
+    wxColour defaultBgColorM;
+    wxColour readonlyBgColorM;
+    bool styleCacheValidM = false;
     DataGridRows rowsM;
 
     bool nullFlagM;
@@ -182,6 +186,7 @@ public:
     size_t removeViewRows(const wxArrayInt& viewRows);
 
     void setNullFlag(bool isNull);
+    void refreshStyleCache();
 
     // methods of wxGridTableBase
     virtual void SetView(wxGrid* grid);

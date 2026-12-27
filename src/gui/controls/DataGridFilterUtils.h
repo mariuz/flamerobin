@@ -27,10 +27,12 @@
 #include <wx/intl.h>
 #include <wx/string.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 // Pre-lowered search needle that performs case-insensitive substring matching
@@ -191,6 +193,203 @@ public:
             return false;
         pendingM = false;
         return numRows > 0 && numCols > 0;
+    }
+};
+
+struct GridCellBlock
+{
+    int topRow = 0;
+    int leftCol = 0;
+    int bottomRow = 0;
+    int rightCol = 0;
+};
+
+// Normalizes wxGrid selection primitives (selected rows, selected columns,
+// rectangular blocks, and individual cells) so callers iterate only the
+// actually selected cells in ascending (row, col) order without duplicates
+// or O(numRows * numCols) full-grid scans.
+class GridSelectionHelper
+{
+private:
+    int numRowsM = 0;
+    int numColsM = 0;
+    std::vector<int> selectedRowsM;
+    std::vector<int> selectedColsM;
+    std::vector<GridCellBlock> blocksM;
+    std::vector<std::pair<int, int>> cellsM;
+    std::vector<std::pair<int, int>> rowIntervalsM;
+
+    static void mergeIntervals(std::vector<std::pair<int, int>>& intervals)
+    {
+        if (intervals.size() <= 1)
+            return;
+        std::sort(intervals.begin(), intervals.end());
+        size_t out = 0;
+        for (size_t i = 1; i < intervals.size(); ++i)
+        {
+            if (intervals[i].first <= intervals[out].second + 1)
+            {
+                if (intervals[i].second > intervals[out].second)
+                    intervals[out].second = intervals[i].second;
+            }
+            else
+            {
+                ++out;
+                intervals[out] = intervals[i];
+            }
+        }
+        intervals.resize(out + 1);
+    }
+
+public:
+    GridSelectionHelper(
+        int numRows,
+        int numCols,
+        const std::vector<int>& selectedRows,
+        const std::vector<int>& selectedCols,
+        const std::vector<GridCellBlock>& blocks,
+        const std::vector<std::pair<int, int>>& cells)
+        : numRowsM(numRows), numColsM(numCols)
+    {
+        if (numRowsM <= 0 || numColsM <= 0)
+            return;
+
+        selectedRowsM.reserve(selectedRows.size());
+        for (int r : selectedRows)
+        {
+            if (r >= 0 && r < numRowsM)
+                selectedRowsM.push_back(r);
+        }
+        std::sort(selectedRowsM.begin(), selectedRowsM.end());
+        selectedRowsM.erase(
+            std::unique(selectedRowsM.begin(), selectedRowsM.end()),
+            selectedRowsM.end());
+
+        selectedColsM.reserve(selectedCols.size());
+        for (int c : selectedCols)
+        {
+            if (c >= 0 && c < numColsM)
+                selectedColsM.push_back(c);
+        }
+        std::sort(selectedColsM.begin(), selectedColsM.end());
+        selectedColsM.erase(
+            std::unique(selectedColsM.begin(), selectedColsM.end()),
+            selectedColsM.end());
+
+        blocksM.reserve(blocks.size());
+        for (GridCellBlock b : blocks)
+        {
+            if (b.topRow > b.bottomRow)
+                std::swap(b.topRow, b.bottomRow);
+            if (b.leftCol > b.rightCol)
+                std::swap(b.leftCol, b.rightCol);
+            if (b.bottomRow < 0 || b.topRow >= numRowsM
+                || b.rightCol < 0 || b.leftCol >= numColsM)
+                continue;
+            b.topRow = std::max(0, b.topRow);
+            b.bottomRow = std::min(numRowsM - 1, b.bottomRow);
+            b.leftCol = std::max(0, b.leftCol);
+            b.rightCol = std::min(numColsM - 1, b.rightCol);
+            blocksM.push_back(b);
+        }
+
+        cellsM.reserve(cells.size());
+        for (const auto& cell : cells)
+        {
+            if (cell.first >= 0 && cell.first < numRowsM
+                && cell.second >= 0 && cell.second < numColsM)
+            {
+                cellsM.push_back(cell);
+            }
+        }
+        std::sort(cellsM.begin(), cellsM.end());
+        cellsM.erase(std::unique(cellsM.begin(), cellsM.end()), cellsM.end());
+
+        if (!selectedColsM.empty())
+        {
+            rowIntervalsM.emplace_back(0, numRowsM - 1);
+            return;
+        }
+
+        rowIntervalsM.reserve(
+            selectedRowsM.size() + blocksM.size() + cellsM.size());
+        for (int r : selectedRowsM)
+            rowIntervalsM.emplace_back(r, r);
+        for (const auto& b : blocksM)
+            rowIntervalsM.emplace_back(b.topRow, b.bottomRow);
+        for (const auto& c : cellsM)
+            rowIntervalsM.emplace_back(c.first, c.first);
+        mergeIntervals(rowIntervalsM);
+    }
+
+    bool empty() const noexcept { return rowIntervalsM.empty(); }
+
+    int64_t totalGridCells() const noexcept
+    {
+        return static_cast<int64_t>(numRowsM) * static_cast<int64_t>(numColsM);
+    }
+
+    // Invokes fn(row, colIntervals) for each row that contains at least one
+    // selected cell, in ascending row order. colIntervals contains sorted,
+    // non-overlapping inclusive [leftCol, rightCol] column intervals.
+    // Return false from fn to stop iteration early.
+    template<typename Fn>
+    void forEachSelectedRow(Fn&& fn) const
+    {
+        if (rowIntervalsM.empty())
+            return;
+
+        size_t rowCursor = 0;
+        size_t cellCursor = 0;
+        std::vector<std::pair<int, int>> colIntervals;
+        colIntervals.reserve(selectedColsM.size() + blocksM.size() + 4);
+
+        for (const auto& rInterval : rowIntervalsM)
+        {
+            for (int row = rInterval.first; row <= rInterval.second; ++row)
+            {
+                while (rowCursor < selectedRowsM.size()
+                    && selectedRowsM[rowCursor] < row)
+                {
+                    ++rowCursor;
+                }
+                while (cellCursor < cellsM.size()
+                    && cellsM[cellCursor].first < row)
+                {
+                    ++cellCursor;
+                }
+
+                colIntervals.clear();
+                if (rowCursor < selectedRowsM.size()
+                    && selectedRowsM[rowCursor] == row)
+                {
+                    colIntervals.emplace_back(0, numColsM - 1);
+                }
+                else
+                {
+                    for (int c : selectedColsM)
+                        colIntervals.emplace_back(c, c);
+                    for (const auto& b : blocksM)
+                    {
+                        if (b.topRow <= row && row <= b.bottomRow)
+                            colIntervals.emplace_back(b.leftCol, b.rightCol);
+                    }
+                    size_t k = cellCursor;
+                    while (k < cellsM.size() && cellsM[k].first == row)
+                    {
+                        colIntervals.emplace_back(cellsM[k].second, cellsM[k].second);
+                        ++k;
+                    }
+                    mergeIntervals(colIntervals);
+                }
+
+                if (!colIntervals.empty())
+                {
+                    if (!fn(row, colIntervals))
+                        return;
+                }
+            }
+        }
     }
 };
 

@@ -326,6 +326,7 @@ private:
     int maxBlobKBytesM;
     bool showBinaryBlobContentM;
     bool showBlobContentM;
+    bool showMultilineTextM;
     wxString timeFormatM;
     wxString timestampFormatM;
     ShowTimezoneInfoType showTimezoneInfoM;
@@ -353,6 +354,7 @@ public:
         int& year, int& month, int& day, int& hr, int& mn, int& sc, int& ml);
     bool showBinaryBlobContent();
     bool showBlobContent();
+    bool showMultilineText();
     void warmCache();
 };
 
@@ -382,6 +384,8 @@ public:
     wxString getName();
     virtual unsigned getIndex(); // for strings and blobs
     virtual bool isNumeric();
+    virtual bool isBlob() const { return false; }
+    virtual bool isTextualBlob() const { return false; }
     bool isReadOnly();
     bool isNullable();
     virtual void setValue(DataGridRowBuffer* buffer, unsigned col,
