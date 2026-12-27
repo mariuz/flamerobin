@@ -188,6 +188,7 @@ public:
     fr::IDatabasePtr dbM;
     fr::ITransactionPtr trM;
     std::shared_ptr<MockReconnectState> stateM;
+    int preparedGenM = -1;
     std::string sqlM;
     std::vector<std::vector<RowCell>> rowsM;
     int rowIdxM = -1;
@@ -197,11 +198,23 @@ public:
         sqlM = sql;
         rowsM.clear();
         rowIdxM = -1;
+        preparedGenM = stateM ? stateM->attachmentGeneration : -1;
         if (stateM)
             stateM->preparedStatements.push_back(sql);
     }
 
     std::string getSql() const override { return sqlM; }
+
+    bool rebindTransaction(fr::ITransactionPtr tr) override
+    {
+        if (!tr || !tr->isActive() || !stateM)
+            return false;
+        if (preparedGenM != stateM->attachmentGeneration)
+            return false;
+        close();
+        trM = std::move(tr);
+        return true;
+    }
 
     void execute() override
     {
@@ -629,6 +642,59 @@ bool runTests()
         ok = check(db->isConnected() && !sqlEditorObserver.wouldHaveClosedOnDisconnect,
             "cancelling reconnect progress keeps open SQL editors alive") && ok;
         db->detachObserver(&sqlEditorObserver);
+    }
+
+    // 5. Tier 2 #7: MetadataLoader reuses prepared statements across transactions
+    //    with O(1) LRU eviction and invalidates cleanly on attachment change
+    {
+        auto state = std::make_shared<MockReconnectState>();
+        DatabasePtr db = createDatabaseWithState(state);
+        db->connect("");
+        MetadataLoader* loader = db->getMetadataLoader();
+        loader->releaseStatements();
+        loader->setMaximumConcurrentStatements(2);
+        state->preparedStatements.clear();
+
+        fr::IStatement* firstStmtPtr = nullptr;
+        {
+            MetadataLoaderTransaction tr1(loader);
+            fr::IStatementPtr& s1 = loader->getStatement("select 'A' from rdb$database");
+            firstStmtPtr = s1.get();
+            s1->execute();
+        }
+        ok = check(state->preparedStatements.size() == 1,
+            "first transaction prepares statement A once") && ok;
+
+        // Second separate transaction should reuse the cached statement without re-preparing
+        {
+            MetadataLoaderTransaction tr2(loader);
+            fr::IStatementPtr& s2 = loader->getStatement("select 'A' from rdb$database");
+            ok = check(s2.get() == firstStmtPtr && state->preparedStatements.size() == 1,
+                "second transaction reuses cached statement A without re-preparing") && ok;
+
+            // Load B, touch A (so B is LRU), then load C -> B evicted, A retained
+            loader->getStatement("select 'B' from rdb$database");
+            loader->getStatement("select 'A' from rdb$database");
+            loader->getStatement("select 'C' from rdb$database");
+            const size_t preparesAfterC = state->preparedStatements.size();
+            loader->getStatement("select 'A' from rdb$database");
+            ok = check(state->preparedStatements.size() == preparesAfterC,
+                "LRU keeps recently used statement A cached after evicting B") && ok;
+
+            loader->getStatement("select 'B' from rdb$database");
+            ok = check(state->preparedStatements.size() == preparesAfterC + 1,
+                "evicted statement B re-prepares cleanly when requested again") && ok;
+        }
+
+        // Simulate new attachment generation (reconnect): cached statement must not be reused
+        state->attachmentGeneration++;
+        const size_t preparesBeforeGenChange = state->preparedStatements.size();
+        {
+            MetadataLoaderTransaction tr3(loader);
+            loader->getStatement("select 'B' from rdb$database");
+        }
+        ok = check(state->preparedStatements.size() == preparesBeforeGenChange + 1,
+            "statement from stale attachment generation is discarded and re-prepared") && ok;
     }
 
     return ok;

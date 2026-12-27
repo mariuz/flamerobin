@@ -189,6 +189,33 @@ std::string FbCppStatement::getSql() const
     return sqlM;
 }
 
+bool FbCppStatement::rebindTransaction(ITransactionPtr tr)
+{
+    if (!statementM || !databasePtrM || !tr)
+        return false;
+    std::lock_guard<std::recursive_mutex> lock(databasePtrM->getAttachmentMutex());
+
+    auto fbTr = std::dynamic_pointer_cast<FbCppTransaction>(tr);
+    if (!fbTr || !fbTr->isActive())
+        return false;
+
+    auto newAttachment = fbTr->getAttachmentSnapshot();
+    auto newTx = fbTr->getFbCppTransactionPtr();
+    if (!newAttachment || !newAttachment->isValid() || !newTx)
+        return false;
+
+    // A prepared Firebird IStatement is owned by a specific attachment; if
+    // the connection was re-established, the caller must prepare a new one.
+    if (!attachmentSnapshotM || attachmentSnapshotM.get() != newAttachment.get())
+        return false;
+
+    close();
+    transactionPtrM = std::move(fbTr);
+    transactionSnapshotM = std::move(newTx);
+    txGenerationM = transactionPtrM->getGeneration();
+    return true;
+}
+
 void FbCppStatement::execute()
 {
     if (!statementM || !databasePtrM)

@@ -39,6 +39,15 @@ public:
 
     virtual void prepare(const std::string& sql) = 0;
     virtual std::string getSql() const = 0;
+    virtual bool rebindTransaction(ITransactionPtr tr)
+    {
+        if (tr && tr == getTransaction())
+        {
+            close();
+            return true;
+        }
+        return false;
+    }
     virtual void execute() = 0;
     virtual bool fetch() = 0;
     virtual void close() = 0;
