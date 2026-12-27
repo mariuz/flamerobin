@@ -1867,6 +1867,23 @@ void ExecuteSqlFrame::OnKeyDown(wxKeyEvent& event)
         styled_text_ctrl_sql->find(false);
         return;
     }
+
+    // When hosted as a tab in MainFrame, Ctrl+Tab / Ctrl+Shift+Tab and
+    // Ctrl+PgUp / Ctrl+PgDn switch between SQL editor tabs instead of being
+    // intercepted by the results notebook_1 (#892). Separate editor windows
+    // keep the existing results-notebook switching behaviour.
+    if (embeddedM && embeddedShownM)
+    {
+        int mods = event.GetModifiers();
+        if ((key == WXK_TAB && (mods == wxMOD_RAW_CONTROL || mods == (wxMOD_RAW_CONTROL | wxMOD_SHIFT))) ||
+            ((key == WXK_PAGEDOWN || key == WXK_PAGEUP) && mods == wxMOD_RAW_CONTROL))
+        {
+            bool forward = (key == WXK_TAB) ? (mods == wxMOD_RAW_CONTROL) : (key == WXK_PAGEDOWN);
+            if (SqlEditorHost* host = SqlEditorHost::get())
+                host->advanceSqlEditor(forward);
+            return;
+        }
+    }
     
     if (event.ControlDown() && 
         (event.GetKeyCode() == '/' || event.GetKeyCode() == WXK_NUMPAD_DIVIDE))
@@ -1889,7 +1906,7 @@ void ExecuteSqlFrame::OnKeyDown(wxKeyEvent& event)
             }
 
             // TAB completion works when there is no white space before cursor and there is no selection
-            if (acc == acTab && key == WXK_TAB && styled_text_ctrl_sql->GetSelectionStart() == styled_text_ctrl_sql->GetSelectionEnd())
+            if (acc == acTab && key == WXK_TAB && !event.HasModifiers() && styled_text_ctrl_sql->GetSelectionStart() == styled_text_ctrl_sql->GetSelectionEnd())
             {
                 int p = styled_text_ctrl_sql->GetCurrentPos();
                 if (p > 0)

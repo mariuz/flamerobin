@@ -33,6 +33,8 @@
 
 class wxHtmlEasyPrinting;
 
+wxDECLARE_EVENT(frEVT_HTML_SWITCH_TAB, wxCommandEvent);
+
 class HtmlPrinter
 {
 private:
@@ -53,10 +55,14 @@ private:
 #endif
     wxString pageSourceM;
     wxString tempFileM;
+#if wxUSE_WEBVIEW
+    bool pendingFocusM = false;
+#endif
 public:
     PrintableHtmlWindow(wxWindow* parent, wxWindowID id = wxID_ANY);
     virtual ~PrintableHtmlWindow();
     void setPageSource(const wxString& html);
+    void focusContent();
 
     static wxString prepareHtmlForDisplay(const wxString& html);
     static wxString embedSvgIconsInHtml(const wxString& html);
@@ -70,6 +76,7 @@ public:
 protected:
 #if wxUSE_WEBVIEW
     void OnWebViewNavigating(wxWebViewEvent& event);
+    void OnWebViewLoaded(wxWebViewEvent& event);
 #else
     void OnHtmlLinkClicked(wxHtmlLinkEvent& event);
 #endif

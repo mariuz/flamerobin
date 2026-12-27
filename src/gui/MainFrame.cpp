@@ -501,6 +501,15 @@ void MainFrame::selectSqlEditor(wxWindow* contents)
         sqlTabsNotebookM->SetSelection(page);
 }
 
+void MainFrame::advanceSqlEditor(bool forward)
+{
+    if (!sqlTabsNotebookM || sqlTabsNotebookM->GetPageCount() < 2)
+        return;
+    sqlTabsNotebookM->AdvanceSelection(forward);
+    if (ExecuteSqlFrame* editor = getSelectedSqlEditor())
+        editor->focusSqlEditorLater();
+}
+
 void MainFrame::setSqlEditorTitle(wxWindow* contents, const wxString& label,
     const wxString& tooltip)
 {

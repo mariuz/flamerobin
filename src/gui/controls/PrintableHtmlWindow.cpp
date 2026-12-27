@@ -47,6 +47,8 @@
 #include "gui/FRStyleManager.h"
 #include "gui/controls/PrintableHtmlWindow.h"
 
+wxDEFINE_EVENT(frEVT_HTML_SWITCH_TAB, wxCommandEvent);
+
 enum {
     CmdShowDevTools = wxID_HIGHEST + 1
 };
@@ -110,6 +112,7 @@ PrintableHtmlWindow::PrintableHtmlWindow(wxWindow* parent, wxWindowID id)
         webViewM->EnableAccessToDevTools(true);
 #endif
         webViewM->Bind(wxEVT_WEBVIEW_NAVIGATING, &PrintableHtmlWindow::OnWebViewNavigating, this);
+        webViewM->Bind(wxEVT_WEBVIEW_LOADED, &PrintableHtmlWindow::OnWebViewLoaded, this);
         webViewM->Bind(wxEVT_RIGHT_UP, &PrintableHtmlWindow::OnRightUp, this);
 #else
         webViewM->Bind(wxEVT_HTML_LINK_CLICKED, &PrintableHtmlWindow::OnHtmlLinkClicked, this);
@@ -210,7 +213,28 @@ void PrintableHtmlWindow::OnCharHook(wxKeyEvent& event)
             ProcessWindowEvent(evt);
         return;
     }
+    else if ((key == WXK_TAB && (mods == wxMOD_RAW_CONTROL || mods == (wxMOD_RAW_CONTROL | wxMOD_SHIFT))) ||
+             ((key == WXK_PAGEDOWN || key == WXK_PAGEUP) && mods == wxMOD_RAW_CONTROL))
+    {
+        bool forward = (key == WXK_TAB) ? (mods == wxMOD_RAW_CONTROL) : (key == WXK_PAGEDOWN);
+        wxCommandEvent evt(frEVT_HTML_SWITCH_TAB, GetId());
+        evt.SetEventObject(this);
+        evt.SetInt(forward ? 1 : 0);
+        if (GetParent() && GetParent()->ProcessWindowEvent(evt))
+            return;
+    }
     event.Skip();
+}
+
+void PrintableHtmlWindow::focusContent()
+{
+#if wxUSE_WEBVIEW
+    pendingFocusM = true;
+#endif
+    if (webViewM)
+        webViewM->SetFocus();
+    else
+        SetFocus();
 }
 
 void PrintableHtmlWindow::OnKeyDown(wxKeyEvent& event)
@@ -429,6 +453,9 @@ wxString PrintableHtmlWindow::prepareHtmlForDisplay(const wxString& html)
         "    var isW = (key === 'w' || key === 'W' || code === 87);\n"
         "    var isF5 = (key === 'F5' || code === 116);\n"
         "    var isF4 = (key === 'F4' || code === 115);\n"
+        "    var isTab = (key === 'Tab' || code === 9);\n"
+        "    var isPageUp = (key === 'PageUp' || code === 33);\n"
+        "    var isPageDown = (key === 'PageDown' || code === 34);\n"
         "    var ctrlOrCmd = e.ctrlKey || e.metaKey;\n"
         "\n"
         "    if (isF5 || (ctrlOrCmd && isR)) {\n"
@@ -439,6 +466,18 @@ wxString PrintableHtmlWindow::prepareHtmlForDisplay(const wxString& html)
         "        e.preventDefault();\n"
         "        e.stopPropagation();\n"
         "        window.location.href = 'fr://close_frame';\n"
+        "    } else if (e.ctrlKey && !e.altKey && !e.metaKey && isTab) {\n"
+        "        e.preventDefault();\n"
+        "        e.stopPropagation();\n"
+        "        window.location.href = e.shiftKey ? 'fr://prev_tab' : 'fr://next_tab';\n"
+        "    } else if (e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && isPageDown) {\n"
+        "        e.preventDefault();\n"
+        "        e.stopPropagation();\n"
+        "        window.location.href = 'fr://next_tab';\n"
+        "    } else if (e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && isPageUp) {\n"
+        "        e.preventDefault();\n"
+        "        e.stopPropagation();\n"
+        "        window.location.href = 'fr://prev_tab';\n"
         "    }\n"
         "}, true);\n"
         "</script>\n";
@@ -677,6 +716,17 @@ void PrintableHtmlWindow::OnWebViewNavigating(wxWebViewEvent& event)
             ProcessWindowEvent(evt);
         return;
     }
+    if (uri.action == "next_tab" || uri.action == "prev_tab")
+    {
+        wxCommandEvent evt(frEVT_HTML_SWITCH_TAB, GetId());
+        evt.SetEventObject(this);
+        evt.SetInt(uri.action == "next_tab" ? 1 : 0);
+        if (GetParent())
+            GetParent()->ProcessWindowEvent(evt);
+        else
+            ProcessWindowEvent(evt);
+        return;
+    }
 
     // open in new tab if control/command key is down
     // open in new window if shift key is down
@@ -692,6 +742,26 @@ void PrintableHtmlWindow::OnWebViewNavigating(wxWebViewEvent& event)
 
     if (!getURIProcessor().handleURI(uri))
         notImplementedMessage(this);
+}
+
+void PrintableHtmlWindow::OnWebViewLoaded(wxWebViewEvent& event)
+{
+    if (pendingFocusM)
+    {
+        pendingFocusM = false;
+        wxTopLevelWindow* top = dynamic_cast<wxTopLevelWindow*>(
+            wxGetTopLevelParent(this));
+        if (top && top->IsShown() && top->IsActive() && webViewM)
+        {
+            wxWindow* focus = wxWindow::FindFocus();
+            if (!focus || focus == webViewM || focus == this
+                || focus == GetParent() || focus == top)
+            {
+                webViewM->SetFocus();
+            }
+        }
+    }
+    event.Skip();
 }
 #else
 void PrintableHtmlWindow::OnHtmlLinkClicked(wxHtmlLinkEvent& event)
@@ -720,6 +790,17 @@ void PrintableHtmlWindow::OnHtmlLinkClicked(wxHtmlLinkEvent& event)
     if (uri.action == "close_frame" || uri.action == "close_page")
     {
         wxCommandEvent evt(wxEVT_COMMAND_MENU_SELECTED, wxID_CLOSE_FRAME);
+        if (GetParent())
+            GetParent()->ProcessWindowEvent(evt);
+        else
+            ProcessWindowEvent(evt);
+        return;
+    }
+    if (uri.action == "next_tab" || uri.action == "prev_tab")
+    {
+        wxCommandEvent evt(frEVT_HTML_SWITCH_TAB, GetId());
+        evt.SetEventObject(this);
+        evt.SetInt(uri.action == "next_tab" ? 1 : 0);
         if (GetParent())
             GetParent()->ProcessWindowEvent(evt);
         else

@@ -45,6 +45,7 @@ public:
     // Takes the contents out of the tab again, without deleting them
     virtual void removeSqlEditor(ExecuteSqlFrame* editor, wxWindow* contents) = 0;
     virtual void selectSqlEditor(wxWindow* contents) = 0;
+    virtual void advanceSqlEditor(bool forward) = 0;
     virtual void setSqlEditorTitle(wxWindow* contents, const wxString& label,
         const wxString& tooltip) = 0;
     // Marks the tab with the environment of its database (issue #864)

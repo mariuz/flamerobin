@@ -114,6 +114,8 @@ public:
     wxMenuBar* getEmbeddedMenuBar() const { return embeddedM ? menuBarM : nullptr; }
     // Called by the main window when the tab is selected
     void activateEmbedded();
+    // Give the keyboard to the SQL editor once the window or tab is shown
+    void focusSqlEditorLater();
     // An editor that was opened as a tab can move to its own window and
     // back; the toolbar and the status bar are part of its contents
     void moveToSeparateWindow();
@@ -121,9 +123,6 @@ public:
     // The editor whose tab contains the window, or nullptr
     static ExecuteSqlFrame* fromWindow(wxWindow* window);
 private:
-    // Give the keyboard to the SQL editor once the window or tab is shown
-    void focusSqlEditorLater();
-
     bool embeddedM = false;
     bool embeddedShownM = false;
     bool canMoveToTabM = false;
