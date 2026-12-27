@@ -51,6 +51,7 @@ public:
         const std::string& initialUser = "") override;
     virtual void drop() override;
     virtual int getDialect() override;
+    int getOdsMajorVersion();
     virtual std::string getUserPassword() override;
     virtual std::string getUsername() override;
     virtual std::string getRole() override;
@@ -130,11 +131,16 @@ private:
     std::vector<uint8_t> buildDpb(bool creating, int pagesize = 0, const std::string& owner = "",
         const std::string& initialUser = "");
     std::vector<uint8_t> buildConnectDpb();
+    void ensureAttachmentInfoCached();
 
     mutable std::recursive_mutex attachmentMutexM;
     mutable std::mutex cancelHandleMutexM;
     std::atomic<uint64_t> attachmentGenerationM{0};
     std::shared_ptr<fbcpp::AttachmentExt> attachmentM;
+    uint64_t cachedInfoGenerationM = 0;
+    int cachedDialectM = 3;
+    int cachedOdsVersionM = 0;
+    std::string cachedEngineVersionM;
     std::string connStrM;
     std::string userM;
     std::string passwordM;

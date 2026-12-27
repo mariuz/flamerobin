@@ -875,6 +875,60 @@ bool testLiveManyTablesExecuteBlockRollbackAndCounts()
     return ok;
 }
 
+bool testAttachmentInfoBufferParsing()
+{
+    std::cout << "Testing batched attachment info buffer parsing...\n";
+    bool ok = true;
+
+    const std::string verStr = "\x01LI-V5.0.4.1812 Firebird 5.0";
+    std::vector<unsigned char> buf;
+    // isc_info_db_sql_dialect = 3 (4-byte LE)
+    buf.push_back(isc_info_db_sql_dialect);
+    buf.push_back(4); buf.push_back(0);
+    buf.push_back(3); buf.push_back(0); buf.push_back(0); buf.push_back(0);
+    // isc_info_ods_version = 13 (4-byte LE)
+    buf.push_back(isc_info_ods_version);
+    buf.push_back(4); buf.push_back(0);
+    buf.push_back(13); buf.push_back(0); buf.push_back(0); buf.push_back(0);
+    // isc_info_version
+    buf.push_back(isc_info_version);
+    buf.push_back(static_cast<unsigned char>(verStr.size() & 0xFF));
+    buf.push_back(static_cast<unsigned char>((verStr.size() >> 8) & 0xFF));
+    buf.insert(buf.end(), verStr.begin(), verStr.end());
+    buf.push_back(isc_info_end);
+
+    int dialect = 0;
+    int ods = 0;
+    std::string engineVer;
+    bool parsed = fr::fbcpp_info::parseAttachmentInfoBuffer(buf, dialect, ods, engineVer);
+    ok = check(parsed, "parseAttachmentInfoBuffer parses multi-item buffer") && ok;
+    ok = check(dialect == 3, "parseAttachmentInfoBuffer extracts dialect 3") && ok;
+    ok = check(ods == 13, "parseAttachmentInfoBuffer extracts ODS 13") && ok;
+    ok = check(engineVer == verStr, "parseAttachmentInfoBuffer extracts engine version") && ok;
+
+    // 1-byte dialect & 2-byte ODS + unknown item skipped safely
+    std::vector<unsigned char> buf2 = {
+        isc_info_db_sql_dialect, 1, 0, 1,
+        isc_info_ods_version, 2, 0, 11, 0,
+        isc_info_end
+    };
+    dialect = 0;
+    ods = 0;
+    engineVer.clear();
+    parsed = fr::fbcpp_info::parseAttachmentInfoBuffer(buf2, dialect, ods, engineVer);
+    ok = check(parsed && dialect == 1 && ods == 11,
+        "parseAttachmentInfoBuffer handles 1-byte dialect and 2-byte ODS") && ok;
+
+    // Plain SQL fast-path without ':' or '?'
+    std::vector<std::string> params;
+    std::string plain = fr::FbCppStatement::preprocessSqlForParameters(
+        "SELECT RDB$RELATION_NAME FROM RDB$RELATIONS ;  ", params);
+    ok = check(plain == "SELECT RDB$RELATION_NAME FROM RDB$RELATIONS" && params.empty(),
+        "preprocessSqlForParameters fast-path strips trailing semicolon cleanly") && ok;
+
+    return ok;
+}
+
 } // namespace
 
 int main()
@@ -884,6 +938,7 @@ int main()
     ok = testDisconnectedBlobHandleSafety() && ok;
     ok = testCloseAndResetFbRefNoDoubleRelease() && ok;
     ok = testInfoBufferTruncationAndDynamicGrowth() && ok;
+    ok = testAttachmentInfoBufferParsing() && ok;
     ok = testLiveExecuteBlockBlobsAndSubsequentStatements() && ok;
     ok = testLiveManyTablesExecuteBlockRollbackAndCounts() && ok;
 

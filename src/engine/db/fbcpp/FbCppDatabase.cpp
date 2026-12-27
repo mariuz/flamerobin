@@ -378,35 +378,64 @@ void FbCppDatabase::drop()
     }
 }
 
-int FbCppDatabase::getDialect()
+void FbCppDatabase::ensureAttachmentInfoCached()
 {
     std::lock_guard<std::recursive_mutex> lock(attachmentMutexM);
     if (!attachmentM || !attachmentM->isValid())
-        return 3;
+        return;
+
+    const uint64_t currentGen = attachmentGenerationM.load(std::memory_order_acquire);
+    if (cachedInfoGenerationM == currentGen)
+        return;
+
+    cachedDialectM = 3;
+    cachedOdsVersionM = 0;
+    cachedEngineVersionM.clear();
 
     auto& client = attachmentM->getClient();
     fbcpp::impl::StatusWrapper status(client);
-    unsigned char item = isc_info_db_sql_dialect;
-    unsigned char buffer[16];
+    const unsigned char items[] = {
+        isc_info_db_sql_dialect,
+        isc_info_ods_version,
+        isc_info_version
+    };
+    unsigned char buffer[512];
     memset(buffer, isc_info_end, sizeof(buffer));
 
     try
     {
-        attachmentM->getHandle()->getInfo(&status, 1, &item, sizeof(buffer), buffer);
-        if (status.getState() & Firebird::IStatus::STATE_ERRORS)
-            return 3;
-
-        if (buffer[0] == isc_info_db_sql_dialect)
+        attachmentM->getHandle()->getInfo(&status, sizeof(items), items, sizeof(buffer), buffer);
+        if (!(status.getState() & Firebird::IStatus::STATE_ERRORS))
         {
-            uint32_t len = fbcpp_info::readUInt16LE(&buffer[1]);
-            if ((len == 1 || len == 4) && 3 + len <= sizeof(buffer))
-                return static_cast<int>(fbcpp_info::readVarIntLE(&buffer[3], len));
+            if (fbcpp_info::parseAttachmentInfoBuffer(
+                    std::span<const unsigned char>(buffer, sizeof(buffer)),
+                    cachedDialectM, cachedOdsVersionM, cachedEngineVersionM))
+            {
+                cachedInfoGenerationM = currentGen;
+            }
         }
     }
     catch (...)
     {
     }
-    return 3;
+}
+
+int FbCppDatabase::getDialect()
+{
+    std::lock_guard<std::recursive_mutex> lock(attachmentMutexM);
+    if (!attachmentM || !attachmentM->isValid())
+        return 3;
+    ensureAttachmentInfoCached();
+    return cachedDialectM;
+}
+
+int FbCppDatabase::getOdsMajorVersion()
+{
+    std::lock_guard<std::recursive_mutex> lock(attachmentMutexM);
+    if (!attachmentM || !attachmentM->isValid())
+        return 0;
+    ensureAttachmentInfoCached();
+    return cachedOdsVersionM;
 }
 
 std::string FbCppDatabase::getUserPassword()
@@ -471,30 +500,8 @@ std::string FbCppDatabase::getEngineVersion()
     std::lock_guard<std::recursive_mutex> lock(attachmentMutexM);
     if (!attachmentM || !attachmentM->isValid())
         return "";
-
-    auto& client = attachmentM->getClient();
-    fbcpp::impl::StatusWrapper status(client);
-    unsigned char item = isc_info_version;
-    unsigned char buffer[256];
-    memset(buffer, isc_info_end, sizeof(buffer));
-
-    try
-    {
-        attachmentM->getHandle()->getInfo(&status, 1, &item, sizeof(buffer), buffer);
-        if (status.getState() & Firebird::IStatus::STATE_ERRORS)
-            return "";
-
-        if (buffer[0] == isc_info_version)
-        {
-            uint32_t len = fbcpp_info::readUInt16LE(&buffer[1]);
-            if (3 + len <= sizeof(buffer))
-                return std::string(reinterpret_cast<const char*>(&buffer[3]), len);
-        }
-    }
-    catch (...)
-    {
-    }
-    return "";
+    ensureAttachmentInfoCached();
+    return cachedEngineVersionM;
 }
 
 void FbCppDatabase::setConnectionString(const std::string& connStr)

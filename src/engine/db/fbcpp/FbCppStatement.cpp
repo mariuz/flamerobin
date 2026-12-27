@@ -1288,7 +1288,14 @@ std::string FbCppStatement::preprocessSqlForParameters(
     const size_t n = sql.length();
     const size_t scanLimit = isExecuteBlock ? executeBlockParamEnd : n;
 
-    std::ostringstream sProcessedSQL;
+    // Fast path: if the parameterizable prefix contains neither '?' nor ':',
+    // skip scanning and string-stream allocation entirely.
+    const size_t firstMarker = sql.find_first_of(":?");
+    if (firstMarker == std::string::npos || firstMarker >= scanLimit)
+        return stripTrailingSemicolonAndSpace(sql);
+
+    std::string processedSQL;
+    processedSQL.reserve(n + 32);
     size_t i = 0;
     while (i < scanLimit)
     {
@@ -1301,7 +1308,7 @@ std::string FbCppStatement::preprocessSqlForParameters(
             i += 2;
             while (i < scanLimit && sql[i] != '\n')
                 ++i;
-            sProcessedSQL.write(&sql[start], static_cast<std::streamsize>(i - start));
+            processedSQL.append(sql, start, i - start);
             continue;
         }
 
@@ -1316,7 +1323,7 @@ std::string FbCppStatement::preprocessSqlForParameters(
                 i += 2;
             else
                 i = scanLimit;
-            sProcessedSQL.write(&sql[start], static_cast<std::streamsize>(i - start));
+            processedSQL.append(sql, start, i - start);
             continue;
         }
 
@@ -1339,14 +1346,14 @@ std::string FbCppStatement::preprocessSqlForParameters(
                 }
                 ++i;
             }
-            sProcessedSQL.write(&sql[start], static_cast<std::streamsize>(i - start));
+            processedSQL.append(sql, start, i - start);
             continue;
         }
 
         if (c == '?')
         {
             outParameterNames.push_back("?");
-            sProcessedSQL << '?';
+            processedSQL.push_back('?');
             ++i;
             continue;
         }
@@ -1356,36 +1363,37 @@ std::string FbCppStatement::preprocessSqlForParameters(
         {
             if (i + 1 < scanLimit && sql[i + 1] == ':')
             {
-                sProcessedSQL << "::";
+                processedSQL.append("::");
                 i += 2;
                 continue;
             }
             if (i + 1 < scanLimit && isSqlIdentChar(sql[i + 1]))
             {
                 ++i; // consume ':'
-                std::string rawName;
+                const size_t nameStart = i;
                 std::string upperName;
                 while (i < scanLimit && isSqlIdentChar(sql[i]))
                 {
-                    rawName.push_back(sql[i]);
                     upperName.push_back(
                         static_cast<char>(std::toupper(static_cast<unsigned char>(sql[i]))));
                     ++i;
                 }
-                sProcessedSQL << "?/*:" << rawName << "*/";
+                processedSQL.append("?/*:");
+                processedSQL.append(sql, nameStart, i - nameStart);
+                processedSQL.append("*/");
                 outParameterNames.push_back(std::move(upperName));
                 continue;
             }
         }
 
-        sProcessedSQL << c;
+        processedSQL.push_back(c);
         ++i;
     }
 
     if (scanLimit < n)
-        sProcessedSQL.write(&sql[scanLimit], static_cast<std::streamsize>(n - scanLimit));
+        processedSQL.append(sql, scanLimit, n - scanLimit);
 
-    return stripTrailingSemicolonAndSpace(sProcessedSQL.str());
+    return stripTrailingSemicolonAndSpace(processedSQL);
 }
 
 std::string FbCppStatement::preprocessSql(const std::string& sql)
