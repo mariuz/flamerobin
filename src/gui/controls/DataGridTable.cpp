@@ -68,7 +68,6 @@ DataGridTable::DataGridTable(fr::IStatementPtr s, Database* db)
     config().getValue("GridFetchAllRecords", fetchAllRowsM);
     maxRowToFetchM = 100;
     cellAttriM = new wxGridCellAttr();
-    refreshStyleCache();
 }
 
 DataGridTable::~DataGridTable()
