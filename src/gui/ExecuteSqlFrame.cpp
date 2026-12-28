@@ -1347,7 +1347,7 @@ void ExecuteSqlFrame::doBeforeDestroy()
         grid_data->getDataGridTable()->stopBackgroundFilter();
         grid_data->getDataGridTable()->stopBackgroundFetch(true);
     }
-    if (executionWorkerM.joinable())
+    if (executionWorkerM.isBusy())
     {
         cancelExecutionM.store(true);
         if (databaseM && databaseM->getDALDatabase())
@@ -1360,8 +1360,8 @@ void ExecuteSqlFrame::doBeforeDestroy()
             {
             }
         }
-        executionWorkerM.join();
     }
+    executionWorkerM.shutdown();
     // prevent editor from updating the invalid dataset
     if (grid_data && grid_data->IsCellEditControlEnabled())
         grid_data->EnableCellEditControl(false);
@@ -3593,6 +3593,7 @@ void ExecuteSqlFrame::OnConnectionSwitcherSelect(wxCommandEvent& WXUNUSED(event)
 
     profilerCheckedM = false;
     profilerAvailableM = false;
+    relationNameCacheM.clear();
     updateProfilerTabVisibility();
 
     historyPositionM = StatementHistory::get(databaseM).size();
@@ -4166,6 +4167,7 @@ std::vector<StatsTableActivityItem> ExecuteSqlFrame::collectTableActivity(
     std::map<int, fr::CountInfo>& two)
 {
     std::vector<StatsTableActivityItem> result;
+    fr::IStatementPtr lookupStmt;
     for (auto const& [relId, r1] : two)
     {
         auto i2 = one.find(relId);
@@ -4188,22 +4190,37 @@ std::vector<StatsTableActivityItem> ExecuteSqlFrame::collectTableActivity(
         if (item.inserts > 0 || item.updates > 0 || item.deletes > 0
             || item.indexedReads > 0 || item.sequentialReads > 0)
         {
-            try
+            auto cacheIt = relationNameCacheM.find(relId);
+            if (cacheIt != relationNameCacheM.end())
             {
-                fr::IStatementPtr st = databaseM->getDALDatabase()->createStatement(transactionM);
-                st->prepare(
-                    "select rdb$relation_name "
-                    "from rdb$relations where rdb$relation_id = ?");
-                st->setInt32(0, relId);
-                st->execute();
-                if (st->fetch())
-                {
-                    item.relationName = std2wxIdentifier(
-                        st->getString(0), databaseM->getCharsetConverter());
-                }
+                item.relationName = cacheIt->second;
             }
-            catch (...)
+            else
             {
+                try
+                {
+                    if (!lookupStmt)
+                    {
+                        lookupStmt = databaseM->getDALDatabase()->createStatement(transactionM);
+                        lookupStmt->prepare(
+                            "select rdb$relation_name "
+                            "from rdb$relations where rdb$relation_id = ?");
+                    }
+                    lookupStmt->setInt32(0, relId);
+                    lookupStmt->execute();
+                    if (lookupStmt->fetch())
+                    {
+                        item.relationName = std2wxIdentifier(
+                            lookupStmt->getString(0), databaseM->getCharsetConverter());
+                        if (!item.relationName.IsEmpty())
+                            relationNameCacheM[relId] = item.relationName;
+                    }
+                    lookupStmt->close();
+                }
+                catch (...)
+                {
+                    lookupStmt.reset();
+                }
             }
             if (item.relationName.IsEmpty())
                 item.relationName.Format(_("Relation #%d"), relId);
@@ -4247,9 +4264,54 @@ wxString millisToTimeString(long millis)
 
 SqlWorkerResult ExecuteSqlFrame::runOnWorkerThread(const std::function<void()>& task)
 {
-    if (executionWorkerM.joinable())
-        executionWorkerM.join();
+    // Race-free signal shared between the persistent worker and the UI thread.
+    // If the task finishes within kFastWaitMs (the common case for fast DDL/DML
+    // in multi-statement scripts), we return immediately without spawning an OS
+    // thread, creating a nested wxGUIEventLoop/wxTimer, toggling the cancel
+    // button, or running two full UpdateWindowUI() passes.
+    struct CompletionSignal
+    {
+        std::mutex mutex;
+        bool done = false;
+        wxEvtHandler* handler = nullptr;
+        std::shared_ptr<wxGUIEventLoop> loop;
+    };
 
+    constexpr auto kFastWait = std::chrono::milliseconds(15);
+    auto signal = std::make_shared<CompletionSignal>();
+    wxStopWatch swElapsed;
+
+    isExecutingM = true;
+    struct FastExecutingGuard
+    {
+        ExecuteSqlFrame* frame;
+        ~FastExecutingGuard() { frame->isExecutingM = false; }
+    } fastGuard{this};
+
+    executionWorkerM.submit(task, cancelExecutionM, [signal]() {
+        wxEvtHandler* handler = nullptr;
+        std::shared_ptr<wxGUIEventLoop> loop;
+        {
+            std::lock_guard<std::mutex> lock(signal->mutex);
+            signal->done = true;
+            handler = signal->handler;
+            loop = signal->loop;
+        }
+        if (handler && loop)
+        {
+            handler->CallAfter([loop]() {
+                if (loop->IsRunning())
+                    loop->Exit(0);
+            });
+        }
+    });
+
+    SqlWorkerResult fastResult;
+    if (executionWorkerM.waitFor(kFastWait, fastResult))
+        return fastResult;
+
+    // Statement exceeded the fast-wait threshold: enter responsive UI wait
+    // with cancel button, elapsed timer, and nested event loop.
     if (choice_connection_switcher)
         choice_connection_switcher->Enable(false);
 
@@ -4257,7 +4319,6 @@ SqlWorkerResult ExecuteSqlFrame::runOnWorkerThread(const std::function<void()>& 
     if (statusbar_1)
         prevStatusText = statusbar_1->GetStatusText(3);
 
-    isExecutingM = true;
     if (button_status_cancel)
     {
         positionStatusBarCancelButton();
@@ -4268,14 +4329,14 @@ SqlWorkerResult ExecuteSqlFrame::runOnWorkerThread(const std::function<void()>& 
     {
         statusbar_1->SetStatusText(
             wxString::Format(_("Executing... (%s)"),
-                wxString::FromUTF8(formatExecutionTimerText(0))), 3);
+                wxString::FromUTF8(formatExecutionTimerText(swElapsed.Time()))), 3);
     }
 
-    struct ExecutingGuard
+    struct SlowUiGuard
     {
         ExecuteSqlFrame* frame;
         wxString savedStatusText;
-        ~ExecutingGuard()
+        ~SlowUiGuard()
         {
             frame->isExecutingM = false;
             if (frame->button_status_cancel)
@@ -4291,34 +4352,36 @@ SqlWorkerResult ExecuteSqlFrame::runOnWorkerThread(const std::function<void()>& 
                 frame->choice_connection_switcher->Enable(true);
             frame->UpdateWindowUI(wxUPDATE_UI_FROMIDLE);
         }
-    } guard{this, prevStatusText};
+    } slowGuard{this, prevStatusText};
 
     UpdateWindowUI(wxUPDATE_UI_FROMIDLE);
 
-    auto result = std::make_shared<SqlWorkerResult>();
-    auto workerDone = std::make_shared<std::atomic<bool>>(false);
     auto loop = std::make_shared<wxGUIEventLoop>();
-    wxEvtHandler* handler = GetEventHandler();
-    wxStopWatch swElapsed;
-    long lastDisplayedSeconds = 0;
-
-    executionWorkerM = std::thread([task, this, result, workerDone, loop, handler]() {
-        *result = runSqlWorkerTask(task, cancelExecutionM);
-        workerDone->store(true);
-        if (handler)
-        {
-            handler->CallAfter([loop]() {
-                if (loop->IsRunning())
-                    loop->Exit(0);
-            });
-        }
-    });
-
-    if (!workerDone->load())
+    bool alreadyDone = false;
     {
+        std::lock_guard<std::mutex> lock(signal->mutex);
+        if (signal->done)
+        {
+            alreadyDone = true;
+        }
+        else
+        {
+            signal->handler = GetEventHandler();
+            signal->loop = loop;
+        }
+    }
+
+    if (!alreadyDone)
+    {
+        long lastDisplayedSeconds = swElapsed.Time() / 1000;
         wxTimer pollTimer;
-        pollTimer.Bind(wxEVT_TIMER, [this, workerDone, loop, &swElapsed, &lastDisplayedSeconds](wxTimerEvent&) {
-            if (workerDone->load())
+        pollTimer.Bind(wxEVT_TIMER, [this, signal, loop, &swElapsed, &lastDisplayedSeconds](wxTimerEvent&) {
+            bool done = false;
+            {
+                std::lock_guard<std::mutex> lock(signal->mutex);
+                done = signal->done;
+            }
+            if (done)
             {
                 if (loop->IsRunning())
                     loop->Exit(0);
@@ -4335,15 +4398,16 @@ SqlWorkerResult ExecuteSqlFrame::runOnWorkerThread(const std::function<void()>& 
             }
         });
         pollTimer.Start(50);
-        if (!workerDone->load())
+        {
+            std::lock_guard<std::mutex> lock(signal->mutex);
+            alreadyDone = signal->done;
+        }
+        if (!alreadyDone)
             loop->Run();
         pollTimer.Stop();
     }
 
-    if (executionWorkerM.joinable())
-        executionWorkerM.join();
-
-    return *result;
+    return executionWorkerM.wait();
 }
 
 void ExecuteSqlFrame::cancelExecution()
@@ -5077,6 +5141,8 @@ bool ExecuteSqlFrame::execute(wxString sql, const wxString& terminator,
                 sql.erase(0, p);
             if (stm.isDDL())
                 type = fr::StatementType::DDL;
+            if (type == fr::StatementType::DDL)
+                relationNameCacheM.clear();
             executedStatementsM.push_back(stm);
             setViewMode(vmEditor);
             if (type == fr::StatementType::DDL && autoCommitM)
@@ -5332,6 +5398,7 @@ void ExecuteSqlFrame::OnMenuUpdateReconnect(wxUpdateUIEvent& event)
 
 bool ExecuteSqlFrame::rollbackTransaction()
 {
+    relationNameCacheM.clear();
     if (grid_data && grid_data->getDataGridTable())
     {
         grid_data->getDataGridTable()->stopBackgroundFilter();

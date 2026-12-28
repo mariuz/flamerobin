@@ -28,10 +28,13 @@
 #include <atomic>
 #include <cctype>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <exception>
 #include <functional>
+#include <mutex>
 #include <string>
+#include <thread>
 
 enum class SqlExecutionOutcome
 {
@@ -116,5 +119,139 @@ inline SqlWorkerResult runSqlWorkerTask(
         std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count());
     return result;
 }
+
+// Persistent single-thread SQL execution worker.
+// Starts lazily on the first submit() and stays alive across statements so
+// multi-statement scripts avoid spawning and joining 2 OS threads per
+// statement. Callers can wait synchronously for a short threshold via waitFor()
+// before spinning up a nested GUI event loop / cancel button.
+class PersistentSqlWorker
+{
+private:
+    mutable std::mutex mutexM;
+    std::condition_variable workCvM;
+    std::condition_variable doneCvM;
+    std::thread threadM;
+
+    bool stopM = false;
+    bool hasPendingTaskM = false;
+    bool busyM = false;
+    bool taskCompletedM = true;
+
+    std::function<void()> taskM;
+    const std::atomic<bool>* cancelRequestedM = nullptr;
+    std::function<void()> onDoneM;
+    SqlWorkerResult resultM;
+
+    void workerLoop()
+    {
+        for (;;)
+        {
+            std::function<void()> task;
+            const std::atomic<bool>* cancelFlag = nullptr;
+            std::function<void()> onDone;
+            {
+                std::unique_lock<std::mutex> lock(mutexM);
+                workCvM.wait(lock, [this]() {
+                    return stopM || hasPendingTaskM;
+                });
+                if (stopM && !hasPendingTaskM)
+                    return;
+                task = std::move(taskM);
+                cancelFlag = cancelRequestedM;
+                onDone = std::move(onDoneM);
+                hasPendingTaskM = false;
+                busyM = true;
+            }
+
+            std::atomic<bool> fallbackCancel{false};
+            SqlWorkerResult res = runSqlWorkerTask(
+                task, cancelFlag ? *cancelFlag : fallbackCancel);
+
+            if (onDone)
+                onDone();
+
+            {
+                std::lock_guard<std::mutex> lock(mutexM);
+                resultM = std::move(res);
+                busyM = false;
+                taskCompletedM = true;
+            }
+            doneCvM.notify_all();
+        }
+    }
+
+public:
+    PersistentSqlWorker() = default;
+    PersistentSqlWorker(const PersistentSqlWorker&) = delete;
+    PersistentSqlWorker& operator=(const PersistentSqlWorker&) = delete;
+
+    ~PersistentSqlWorker()
+    {
+        shutdown();
+    }
+
+    void submit(std::function<void()> task,
+        const std::atomic<bool>& cancelRequested,
+        std::function<void()> onDone = nullptr)
+    {
+        std::unique_lock<std::mutex> lock(mutexM);
+        doneCvM.wait(lock, [this]() { return taskCompletedM; });
+        if (!threadM.joinable())
+        {
+            stopM = false;
+            threadM = std::thread(&PersistentSqlWorker::workerLoop, this);
+        }
+        taskM = std::move(task);
+        cancelRequestedM = &cancelRequested;
+        onDoneM = std::move(onDone);
+        resultM = SqlWorkerResult{};
+        taskCompletedM = false;
+        hasPendingTaskM = true;
+        lock.unlock();
+        workCvM.notify_one();
+    }
+
+    bool waitFor(std::chrono::milliseconds timeout, SqlWorkerResult& outResult)
+    {
+        std::unique_lock<std::mutex> lock(mutexM);
+        if (!doneCvM.wait_for(lock, timeout, [this]() { return taskCompletedM; }))
+            return false;
+        outResult = resultM;
+        return true;
+    }
+
+    SqlWorkerResult wait()
+    {
+        std::unique_lock<std::mutex> lock(mutexM);
+        doneCvM.wait(lock, [this]() { return taskCompletedM; });
+        return resultM;
+    }
+
+    bool isBusy() const
+    {
+        std::lock_guard<std::mutex> lock(mutexM);
+        return hasPendingTaskM || busyM || !taskCompletedM;
+    }
+
+    bool isRunning() const
+    {
+        std::lock_guard<std::mutex> lock(mutexM);
+        return threadM.joinable();
+    }
+
+    void shutdown()
+    {
+        {
+            std::lock_guard<std::mutex> lock(mutexM);
+            if (!threadM.joinable())
+                return;
+            stopM = true;
+        }
+        workCvM.notify_one();
+        if (threadM.joinable())
+            threadM.join();
+    }
+};
 
 #endif // FR_SQLEXECUTIONWORKER_H
