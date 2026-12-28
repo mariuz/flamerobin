@@ -48,6 +48,7 @@
 #include <functional>
 #include "map"
 #include <thread>
+#include <unordered_map>
 
 class CommandManager;
 class Database;
@@ -195,7 +196,8 @@ private:
     int lastHighlightRangeStartM = -1;
     int lastHighlightRangeEndM = -1;
     bool inParseStatementsM = false; // reentrancy guard for parseStatements yields
-    std::thread executionWorkerM;
+    PersistentSqlWorker executionWorkerM;
+    std::unordered_map<int, wxString> relationNameCacheM;
     std::atomic<bool> cancelExecutionM{false};
     bool isExecutingM = false;
     bool bgFetchUiActiveM = false;

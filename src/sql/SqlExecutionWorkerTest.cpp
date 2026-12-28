@@ -190,6 +190,82 @@ int main()
             "Test 9h: 3661000 ms formats as 61:01") && ok;
     }
 
+    // Test 10: PersistentSqlWorker lazy start, thread reuse across 100 tasks,
+    // fast-path waitFor(), slow-path onDone callback, error/cancel handling, shutdown
+    {
+        PersistentSqlWorker worker;
+        ok = check(!worker.isRunning() && !worker.isBusy(),
+            "Test 10a: PersistentSqlWorker starts lazily (no thread before submit)") && ok;
+
+        std::atomic<bool> cancelRequested{false};
+        std::thread::id firstThreadId;
+        bool sameThreadForAll = true;
+        int counter = 0;
+
+        for (int i = 0; i < 100; ++i)
+        {
+            worker.submit([&]() {
+                std::thread::id tid = std::this_thread::get_id();
+                if (firstThreadId == std::thread::id{})
+                    firstThreadId = tid;
+                else if (tid != firstThreadId)
+                    sameThreadForAll = false;
+                ++counter;
+            }, cancelRequested);
+
+            SqlWorkerResult res;
+            bool fast = worker.waitFor(std::chrono::milliseconds(500), res);
+            if (!fast || res.outcome != SqlExecutionOutcome::Ok)
+            {
+                sameThreadForAll = false;
+                break;
+            }
+        }
+        ok = check(worker.isRunning() && !worker.isBusy(),
+            "Test 10b: PersistentSqlWorker thread stays alive and idle after tasks") && ok;
+        ok = check(counter == 100 && sameThreadForAll,
+            "Test 10c: 100 sequential tasks ran on the exact same persistent OS thread") && ok;
+
+        // Slow task exceeds waitFor() threshold and fires onDone callback
+        std::atomic<bool> onDoneFired{false};
+        worker.submit([]() {
+            std::this_thread::sleep_for(std::chrono::milliseconds(40));
+        }, cancelRequested, [&]() {
+            onDoneFired.store(true);
+        });
+        SqlWorkerResult dummy;
+        bool finishedFast = worker.waitFor(std::chrono::milliseconds(5), dummy);
+        ok = check(!finishedFast,
+            "Test 10d: slow task exceeds 5ms fast waitFor threshold") && ok;
+        SqlWorkerResult slowRes = worker.wait();
+        ok = check(slowRes.outcome == SqlExecutionOutcome::Ok,
+            "Test 10e: wait() completes slow task cleanly") && ok;
+        // Brief spin for onDone callback (fires immediately after notify_all)
+        for (int tries = 0; tries < 50 && !onDoneFired.load(); ++tries)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        ok = check(onDoneFired.load(),
+            "Test 10f: onDone callback fired on completion") && ok;
+
+        // Error and cancellation propagation
+        worker.submit([]() {
+            throw std::runtime_error("syntax error");
+        }, cancelRequested);
+        SqlWorkerResult errRes = worker.wait();
+        ok = check(errRes.outcome == SqlExecutionOutcome::Error
+            && errRes.errorMessage == "syntax error",
+            "Test 10g: PersistentSqlWorker propagates errors cleanly") && ok;
+
+        cancelRequested.store(true);
+        worker.submit([]() {}, cancelRequested);
+        SqlWorkerResult cancelRes = worker.wait();
+        ok = check(cancelRes.outcome == SqlExecutionOutcome::Cancelled,
+            "Test 10h: PersistentSqlWorker honors cancelRequested") && ok;
+
+        worker.shutdown();
+        ok = check(!worker.isRunning() && !worker.isBusy(),
+            "Test 10i: shutdown() joins persistent worker cleanly") && ok;
+    }
+
     if (ok)
         std::cout << "All SqlExecutionWorker tests PASSED." << std::endl;
     return ok ? 0 : 1;
