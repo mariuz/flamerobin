@@ -30,6 +30,7 @@
 #include <wx/artprov.h>
 #include <wx/splitter.h>
 #include <wx/stc/stc.h>
+#include <cstdint>
 
 #include "statementHistory.h"
 #include "config/Config.h"
@@ -50,11 +51,14 @@ StatementHistoryDialog::StatementHistoryDialog(wxWindow *parent,
         styleguide().getControlLabelMargin());
 
     textctrl_search = new wxTextCtrl(getControlsPanel(), wxID_ANY, "");
+    choice_database = new wxChoice(getControlsPanel(), ID_choice_database);
     button_search = new wxButton(getControlsPanel(), ID_button_search,
         _("&Search"));
     button_delete = new wxButton(getControlsPanel(), ID_button_delete,
         _("&Delete Selected"), wxDefaultPosition, wxDefaultSize, 0);
     topSizer->Add(textctrl_search, 1, wxRIGHT|wxALIGN_CENTER_VERTICAL,
+        styleguide().getRelatedControlMargin(wxHORIZONTAL));
+    topSizer->Add(choice_database, 0, wxRIGHT|wxALIGN_CENTER_VERTICAL,
         styleguide().getRelatedControlMargin(wxHORIZONTAL));
     topSizer->Add(button_search, 0, wxRIGHT|wxALIGN_CENTER_VERTICAL,
         styleguide().getUnrelatedControlMargin(wxHORIZONTAL));
@@ -120,10 +124,36 @@ StatementHistoryDialog::StatementHistoryDialog(wxWindow *parent,
     button_search->SetDefault();
     button_copy->Enable(false);
     button_delete->Enable(false);
+    populateDatabaseChoices();
     textctrl_search->SetFocus();
     // center on parent
     SetSize(620, 400);
     Centre();
+}
+
+void StatementHistoryDialog::populateDatabaseChoices()
+{
+    wxString prevSelection;
+    if (choice_database->GetSelection() > 0)
+        prevSelection = choice_database->GetStringSelection();
+
+    choice_database->Clear();
+    choice_database->Append(_("All databases"));
+    std::vector<wxString> tags = historyM ? historyM->getDatabaseTags()
+                                          : std::vector<wxString>{};
+    for (const wxString& tag : tags)
+        choice_database->Append(tag);
+
+    int sel = 0;
+    if (!prevSelection.IsEmpty())
+    {
+        int found = choice_database->FindString(prevSelection);
+        if (found != wxNOT_FOUND)
+            sel = found;
+    }
+    choice_database->SetSelection(sel);
+    choice_database->Show(tags.size() > 1);
+    getControlsPanel()->Layout();
 }
 
 void StatementHistoryDialog::setSearching(bool searching)
@@ -150,6 +180,8 @@ BEGIN_EVENT_TABLE(StatementHistoryDialog, BaseDialog)
         StatementHistoryDialog::OnListBoxSelect)
     EVT_LISTBOX_DCLICK(StatementHistoryDialog::ID_listbox_search,
         StatementHistoryDialog::OnListBoxSearchDoubleClick)
+    EVT_CHOICE(StatementHistoryDialog::ID_choice_database,
+        StatementHistoryDialog::OnDatabaseFilterChange)
 END_EVENT_TABLE()
 
 void StatementHistoryDialog::OnListBoxSelect(wxCommandEvent& WXUNUSED(event))
@@ -170,8 +202,17 @@ void StatementHistoryDialog::OnListBoxSelect(wxCommandEvent& WXUNUSED(event))
         textctrl_statement->AddText(historyM->get(p) + "\n");
         if (i == 0)
         {
-            dateTimeTextM->SetLabel(historyM->getDateTime(p).Format(
-                "%Y-%m-%d %H:%M:%S"));
+            wxDateTime dt = historyM->getDateTime(p);
+            wxString label = dt.IsValid() ? dt.Format("%Y-%m-%d %H:%M:%S")
+                                          : wxString();
+            wxString dbTag = historyM->getDatabaseTag(p);
+            if (!dbTag.IsEmpty())
+            {
+                if (!label.IsEmpty())
+                    label += "  |  ";
+                label += dbTag;
+            }
+            dateTimeTextM->SetLabel(label);
         }
     }
 
@@ -192,6 +233,45 @@ void StatementHistoryDialog::OnListBoxSelect(wxCommandEvent& WXUNUSED(event))
     }
 }
 
+void StatementHistoryDialog::performSearch()
+{
+    if (!historyM)
+        return;
+
+    wxString searchString = textctrl_search->GetValue();
+    wxString dbFilter;
+    if (choice_database->IsShown() && choice_database->GetSelection() > 0)
+        dbFilter = choice_database->GetStringSelection();
+
+    setSearching(true);
+    std::vector<StatementHistory::Position> matches =
+        historyM->search(searchString, dbFilter);
+
+    listbox_search->Freeze();
+    listbox_search->Clear();
+    for (StatementHistory::Position p : matches)
+    {
+        wxString s = historyM->get(p);
+        wxString entry = (s.Length() > 200) ? (s.Mid(0, 200) + "...") : s;
+        entry.Replace("\n", " ");
+        entry.Replace("\r", wxEmptyString);
+        listbox_search->Append(entry,
+            reinterpret_cast<void*>(static_cast<uintptr_t>(p)));
+    }
+    listbox_search->Thaw();
+
+    textctrl_statement->ClearAll();
+    button_copy->Enable(false);
+    button_delete->Enable(false);
+    setSearching(false);
+    gauge_progress->SetValue(0);
+}
+
+void StatementHistoryDialog::OnDatabaseFilterChange(wxCommandEvent& WXUNUSED(event))
+{
+    performSearch();
+}
+
 void StatementHistoryDialog::OnButtonSearchClick(wxCommandEvent&
     WXUNUSED(event))
 {
@@ -201,38 +281,7 @@ void StatementHistoryDialog::OnButtonSearchClick(wxCommandEvent&
         return;
     }
 
-    // start the search
-    listbox_search->Clear();
-    wxString searchString = textctrl_search->GetValue().Upper();
-    setSearching(true);
-    StatementHistory::Position total = historyM->size();
-    gauge_progress->SetRange((int)total);
-    wxString last = wxEmptyString;
-    for (StatementHistory::Position p = total - 1; (int)p >= 0; --p)
-    {
-        wxYield();
-        if (!isSearchingM)
-        {
-            gauge_progress->SetValue(0);
-            return;
-        }
-
-        gauge_progress->SetValue((int)(total - p - 1));
-        wxString s(historyM->get(p));
-        if (s == last)  // ignore duplicates
-            continue;
-        last = s;
-        if (searchString.IsEmpty() || s.Upper().Contains(searchString))
-        {
-            wxString entry;
-            entry = (s.Length() > 200) ? s.Mid(0, 200) + "..." : s;
-            entry.Replace("\n", " ");
-            entry.Replace("\r", wxEmptyString);
-            listbox_search->Append(entry, (void *)p);
-        }
-    }
-    setSearching(false);
-    gauge_progress->SetValue(0);
+    performSearch();
 }
 
 void StatementHistoryDialog::OnButtonDeleteClick(wxCommandEvent&
@@ -248,16 +297,16 @@ void StatementHistoryDialog::OnButtonDeleteClick(wxCommandEvent&
     }
     wxBusyCursor b;
     std::vector<StatementHistory::Position> vect;
-    for (size_t i=0; i<temp.GetCount(); ++i)
+    vect.reserve(temp.GetCount());
+    for (size_t i = 0; i < temp.GetCount(); ++i)
     {
-        vect.push_back(
-            (StatementHistory::Position)listbox_search->GetClientData(
-            temp.Item(i)));
+        vect.push_back(static_cast<StatementHistory::Position>(
+            reinterpret_cast<uintptr_t>(
+                listbox_search->GetClientData(temp.Item(i)))));
     }
     historyM->deleteItems(vect);
-
-    for (size_t i=temp.GetCount()-1; (int)i >= 0; --i)
-        listbox_search->Delete(temp.Item(i));
+    populateDatabaseChoices();
+    performSearch();
 }
 
 void StatementHistoryDialog::OnButtonCopyClick(wxCommandEvent& WXUNUSED(event))

@@ -1735,6 +1735,19 @@ add_executable(dbh_tree_item_colour_test
 target_link_libraries(dbh_tree_item_colour_test ${wxWidgets_LIBRARIES})
 add_test(NAME dbh_tree_item_colour_test COMMAND dbh_tree_item_colour_test)
 
+# Regression test for Tier 3 #12 (indexed StatementHistory store, legacy migration, per-DB filter).
+add_executable(statement_history_test
+    ${SOURCEDIR}/StatementHistoryTest.cpp
+    ${SOURCEDIR}/statementHistory.cpp
+    ${SOURCEDIR}/config/Config.cpp
+    ${SOURCEDIR}/core/Observer.cpp
+    ${SOURCEDIR}/core/Subject.cpp
+    ${SOURCEDIR}/core/FRError.cpp
+    ${SOURCEDIR}/core/StringUtils.cpp
+)
+target_link_libraries(statement_history_test ${wxWidgets_LIBRARIES} ${FR_LIBS})
+add_test(NAME statement_history_test COMMAND statement_history_test)
+
 # Tests that use a Firebird server if IBPP_TEST_SERVER is set, run only these
 # with "ctest -L firebird".
 set_tests_properties(
