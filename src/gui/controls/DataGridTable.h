@@ -91,7 +91,7 @@ private:
     std::vector<std::vector<DataGridRowBuffer*>> pendingBatchesM;
 
     void backgroundFetchWorker(uint64_t generation, wxEvtHandler* view,
-        int viewId, fr::IStatementPtr statement);
+        int viewId, fr::IStatementPtr statement, size_t initialRowCount);
 
     int getStatementColCount();
     bool isValidCellPos(int row, int col);

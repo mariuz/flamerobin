@@ -30,6 +30,9 @@
     #include "wx/wx.h"
 #endif
 
+#include <algorithm>
+#include <cstring>
+
 #include "gui/controls/DataGridRowBuffer.h"
 
 // Time + timestamp internal struct
@@ -43,31 +46,92 @@ union TimeZoneBufferValue
     } s;
 };
 
-DataGridRowBuffer::DataGridRowBuffer(unsigned fieldCount)
+unsigned DataGridRowBuffer::extraWordCount() const
 {
-    isModifiedM = 0;
-    isDeletedM = 0;
-    isDeletableIsSetM = 0;
-    isDeletableM = 0;
-    // initialize with field count, all fields initially NULL
-    // there's no need to preallocate the uint8 buffer or string array
-    DataGridRowBufferFieldAttr initValue;
-    initValue.isStringLoaded = false;
-    initValue.isNull = true;
-    fieldAttrM.resize(fieldCount, initValue);
+    if (fieldCountM <= 64)
+        return 0;
+    return (fieldCountM - 64 + 63) / 64;
+}
+
+uint8_t* DataGridRowBuffer::dataPtr()
+{
+    return heapDataM ? heapDataM.get() : inlineDataM;
+}
+
+const uint8_t* DataGridRowBuffer::dataPtr() const
+{
+    return heapDataM ? heapDataM.get() : inlineDataM;
+}
+
+void DataGridRowBuffer::ensureDataSize(unsigned needed)
+{
+    if (needed <= dataSizeM)
+        return;
+
+    if (needed <= dataCapacityM)
+    {
+        std::memset(dataPtr() + dataSizeM, 0, needed - dataSizeM);
+        dataSizeM = needed;
+        return;
+    }
+
+    unsigned newCap = std::max(needed, dataCapacityM * 2u);
+    std::unique_ptr<uint8_t[]> newBuf(new uint8_t[newCap]());
+    if (dataSizeM > 0)
+        std::memcpy(newBuf.get(), dataPtr(), dataSizeM);
+    heapDataM = std::move(newBuf);
+    dataCapacityM = newCap;
+    dataSizeM = needed;
+}
+
+DataGridRowBuffer::DataGridRowBuffer(unsigned fieldCount,
+    unsigned initialDataBytes, unsigned stringCapacity, unsigned blobCapacity)
+    : fieldCountM(fieldCount), dataSizeM(0), dataCapacityM(kInlineDataBytes),
+      flagsM(0), inlineNullBitsM(0), inlineLoadedBitsM(0)
+{
+    // Initialize all fields as NULL and strings as not loaded.
+    if (fieldCountM >= 64)
+        inlineNullBitsM = ~uint64_t(0);
+    else if (fieldCountM > 0)
+        inlineNullBitsM = (uint64_t(1) << fieldCountM) - 1;
+
+    const unsigned extraWords = extraWordCount();
+    if (extraWords > 0)
+    {
+        extraBitWordsM.reset(new uint64_t[extraWords * 2]());
+        for (unsigned w = 0; w < extraWords; ++w)
+            extraBitWordsM[w] = ~uint64_t(0);
+    }
+
+    if (initialDataBytes > 0)
+        ensureDataSize(initialDataBytes);
+    if (stringCapacity > 0)
+        stringsM.reserve(stringCapacity);
+    if (blobCapacity > 0)
+        blobsM.reserve(blobCapacity);
 }
 
 DataGridRowBuffer::DataGridRowBuffer(const DataGridRowBuffer* other)
+    : fieldCountM(other->fieldCountM), dataSizeM(0),
+      dataCapacityM(kInlineDataBytes),
+      flagsM(static_cast<uint8_t>(other->flagsM & ~kFlagPooled)),
+      inlineNullBitsM(other->inlineNullBitsM),
+      inlineLoadedBitsM(other->inlineLoadedBitsM),
+      stringsM(other->stringsM), blobsM(other->blobsM)
 {
-    fieldAttrM = other->fieldAttrM;
-    dataM = other->dataM;
-    stringsM = other->stringsM;
-    blobsM = other->blobsM;
+    const unsigned extraWords = extraWordCount();
+    if (extraWords > 0 && other->extraBitWordsM)
+    {
+        extraBitWordsM.reset(new uint64_t[extraWords * 2]);
+        std::memcpy(extraBitWordsM.get(), other->extraBitWordsM.get(),
+            extraWords * 2 * sizeof(uint64_t));
+    }
 
-    isModifiedM = other->isModifiedM;
-    isDeletedM = other->isDeletedM;
-    isDeletableIsSetM = other->isDeletableIsSetM;
-    isDeletableM = other->isDeletableM;
+    if (other->dataSizeM > 0)
+    {
+        ensureDataSize(other->dataSizeM);
+        std::memcpy(dataPtr(), other->dataPtr(), other->dataSizeM);
+    }
 }
 
 wxString DataGridRowBuffer::getString(unsigned index) const
@@ -94,66 +158,67 @@ fr::IBlobPtr DataGridRowBuffer::getBlob(unsigned index) const
 
 bool DataGridRowBuffer::getValue(unsigned offset, double& value) const
 {
-    if (offset + sizeof(double) > dataM.size())
+    if (offset + sizeof(double) > dataSizeM)
         return false;
-    memcpy(&value, &dataM[offset], sizeof(double));
+    std::memcpy(&value, dataPtr() + offset, sizeof(double));
     return true;
 }
 
 bool DataGridRowBuffer::getValue(unsigned offset, float& value) const
 {
-    if (offset + sizeof(float) > dataM.size())
+    if (offset + sizeof(float) > dataSizeM)
         return false;
-    memcpy(&value, &dataM[offset], sizeof(float));
+    std::memcpy(&value, dataPtr() + offset, sizeof(float));
     return true;
 }
 
 bool DataGridRowBuffer::getValue(unsigned offset, dec16_t& value) const
 {
-    if (offset + sizeof(dec16_t) > dataM.size())
+    if (offset + sizeof(dec16_t) > dataSizeM)
         return false;
-    memcpy(&value, &dataM[offset], sizeof(dec16_t));
+    std::memcpy(&value, dataPtr() + offset, sizeof(dec16_t));
     return true;
 }
 
 bool DataGridRowBuffer::getValue(unsigned offset, dec34_t& value) const
 {
-    if (offset + sizeof(dec34_t) > dataM.size())
+    if (offset + sizeof(dec34_t) > dataSizeM)
         return false;
-    memcpy(&value, &dataM[offset], sizeof(dec34_t));
+    std::memcpy(&value, dataPtr() + offset, sizeof(dec34_t));
     return true;
 }
 
 bool DataGridRowBuffer::getValue(unsigned offset, int& value) const
 {
-    if (offset + sizeof(int) > dataM.size())
+    if (offset + sizeof(int) > dataSizeM)
         return false;
-    memcpy(&value, &dataM[offset], sizeof(int));
+    std::memcpy(&value, dataPtr() + offset, sizeof(int));
     return true;
 }
 
 bool DataGridRowBuffer::getValue(unsigned offset, int64_t& value) const
 {
-    if (offset + sizeof(int64_t) > dataM.size())
+    if (offset + sizeof(int64_t) > dataSizeM)
         return false;
-    memcpy(&value, &dataM[offset], sizeof(int64_t));
+    std::memcpy(&value, dataPtr() + offset, sizeof(int64_t));
     return true;
 }
 
 bool DataGridRowBuffer::getValue(unsigned offset, int128_t& value) const
 {
-    if (offset + sizeof(int128_t) > dataM.size())
+    if (offset + sizeof(int128_t) > dataSizeM)
         return false;
-    memcpy(&value, &dataM[offset], sizeof(int128_t));
+    std::memcpy(&value, dataPtr() + offset, sizeof(int128_t));
     return true;
 }
 
 bool DataGridRowBuffer::getValue(unsigned offset, fr::DBKey& value,
     unsigned size) const
 {
-    if (offset + size > dataM.size())
+    if (offset + size > dataSizeM)
         return false;
-    memcpy(value.data(), &dataM[offset], std::min((unsigned)value.size(), size));
+    std::memcpy(value.data(), dataPtr() + offset,
+        std::min(static_cast<unsigned>(value.size()), size));
     return true;
 }
 
@@ -180,30 +245,72 @@ void DataGridRowBuffer::setFieldNA(unsigned /* num */, bool /* isNA */)
 
 bool DataGridRowBuffer::isFieldNull(unsigned num) const
 {
-    return (num < fieldAttrM.size() && fieldAttrM[num].isNull);
+    if (num >= fieldCountM)
+        return false;
+    if (num < 64)
+        return ((inlineNullBitsM >> num) & uint64_t(1)) != 0;
+    const unsigned extraIdx = num - 64;
+    return ((extraBitWordsM[extraIdx / 64] >> (extraIdx % 64)) & uint64_t(1)) != 0;
 }
 
 void DataGridRowBuffer::setFieldNull(unsigned num, bool isNull)
 {
-    if (num < fieldAttrM.size())
+    if (num >= fieldCountM)
+        return;
+    if (num < 64)
     {
-        fieldAttrM[num].isNull = isNull;
-        invalidateIsDeletable();
+        const uint64_t mask = uint64_t(1) << num;
+        if (isNull)
+            inlineNullBitsM |= mask;
+        else
+            inlineNullBitsM &= ~mask;
     }
+    else
+    {
+        const unsigned extraIdx = num - 64;
+        const uint64_t mask = uint64_t(1) << (extraIdx % 64);
+        if (isNull)
+            extraBitWordsM[extraIdx / 64] |= mask;
+        else
+            extraBitWordsM[extraIdx / 64] &= ~mask;
+    }
+    invalidateIsDeletable();
 }
 
 bool DataGridRowBuffer::isStringLoaded(unsigned num) const
 {
-    return (num < fieldAttrM.size() && fieldAttrM[num].isStringLoaded);
+    if (num >= fieldCountM)
+        return false;
+    if (num < 64)
+        return ((inlineLoadedBitsM >> num) & uint64_t(1)) != 0;
+    const unsigned extraWords = extraWordCount();
+    const unsigned extraIdx = num - 64;
+    return ((extraBitWordsM[extraWords + (extraIdx / 64)] >> (extraIdx % 64)) & uint64_t(1)) != 0;
 }
 
 void DataGridRowBuffer::setStringLoaded(unsigned num, bool isLoaded)
 {
-    if (num < fieldAttrM.size())
+    if (num >= fieldCountM)
+        return;
+    if (num < 64)
     {
-        fieldAttrM[num].isStringLoaded = isLoaded;
-        invalidateIsDeletable();
+        const uint64_t mask = uint64_t(1) << num;
+        if (isLoaded)
+            inlineLoadedBitsM |= mask;
+        else
+            inlineLoadedBitsM &= ~mask;
     }
+    else
+    {
+        const unsigned extraWords = extraWordCount();
+        const unsigned extraIdx = num - 64;
+        const uint64_t mask = uint64_t(1) << (extraIdx % 64);
+        if (isLoaded)
+            extraBitWordsM[extraWords + (extraIdx / 64)] |= mask;
+        else
+            extraBitWordsM[extraWords + (extraIdx / 64)] &= ~mask;
+    }
+    invalidateIsDeletable();
 }
 
 void DataGridRowBuffer::setString(unsigned num, const wxString& value)
@@ -211,8 +318,7 @@ void DataGridRowBuffer::setString(unsigned num, const wxString& value)
     if (num >= stringsM.size())
         stringsM.resize(num + 1, wxEmptyString);
     stringsM[num] = value;
-    fieldAttrM[num].isStringLoaded = true;
-    invalidateIsDeletable();
+    setStringLoaded(num, true);
 }
 
 void DataGridRowBuffer::setBlob(unsigned num, fr::IBlobPtr value)
@@ -225,65 +331,57 @@ void DataGridRowBuffer::setBlob(unsigned num, fr::IBlobPtr value)
 
 void DataGridRowBuffer::setValue(unsigned offset, double value)
 {
-    if (offset + sizeof(double) > dataM.size())
-        dataM.resize(offset + sizeof(double), 0);
-    *((double*)&dataM[offset]) = value;
+    ensureDataSize(offset + sizeof(double));
+    std::memcpy(dataPtr() + offset, &value, sizeof(double));
     invalidateIsDeletable();
 }
 
 void DataGridRowBuffer::setValue(unsigned offset, float value)
 {
-    if (offset + sizeof(float) > dataM.size())
-        dataM.resize(offset + sizeof(float), 0);
-    *((float*)&dataM[offset]) = value;
+    ensureDataSize(offset + sizeof(float));
+    std::memcpy(dataPtr() + offset, &value, sizeof(float));
     invalidateIsDeletable();
 }
 
 void DataGridRowBuffer::setValue(unsigned offset, dec16_t value)
 {
-    if (offset + sizeof(dec16_t) > dataM.size())
-        dataM.resize(offset + sizeof(dec16_t), 0);
-    *((dec16_t*)&dataM[offset]) = value;
+    ensureDataSize(offset + sizeof(dec16_t));
+    std::memcpy(dataPtr() + offset, &value, sizeof(dec16_t));
     invalidateIsDeletable();
 }
 
 void DataGridRowBuffer::setValue(unsigned offset, dec34_t value)
 {
-    if (offset + sizeof(dec34_t) > dataM.size())
-        dataM.resize(offset + sizeof(dec34_t), 0);
-    *((dec34_t*)&dataM[offset]) = value;
+    ensureDataSize(offset + sizeof(dec34_t));
+    std::memcpy(dataPtr() + offset, &value, sizeof(dec34_t));
     invalidateIsDeletable();
 }
 
 void DataGridRowBuffer::setValue(unsigned offset, int value)
 {
-    if (offset + sizeof(int) > dataM.size())
-        dataM.resize(offset + sizeof(int), 0);
-    *((int*)&dataM[offset]) = value;
+    ensureDataSize(offset + sizeof(int));
+    std::memcpy(dataPtr() + offset, &value, sizeof(int));
     invalidateIsDeletable();
 }
 
 void DataGridRowBuffer::setValue(unsigned offset, int64_t value)
 {
-    if (offset + sizeof(int64_t) > dataM.size())
-        dataM.resize(offset + sizeof(int64_t), 0);
-    *((int64_t*)&dataM[offset]) = value;
+    ensureDataSize(offset + sizeof(int64_t));
+    std::memcpy(dataPtr() + offset, &value, sizeof(int64_t));
     invalidateIsDeletable();
 }
 
-void  DataGridRowBuffer::setValue(unsigned offset, int128_t value)
+void DataGridRowBuffer::setValue(unsigned offset, int128_t value)
 {
-    if (offset + sizeof(int128_t) > dataM.size())
-        dataM.resize(offset + sizeof(int128_t), 0);
-    *((int128_t*)&dataM[offset]) = value;
+    ensureDataSize(offset + sizeof(int128_t));
+    std::memcpy(dataPtr() + offset, &value, sizeof(int128_t));
     invalidateIsDeletable();
 }
 
 void DataGridRowBuffer::setValue(unsigned offset, fr::DBKey value)
 {
-    if (offset + value.size() > dataM.size())
-        dataM.resize(offset + value.size(), 0);
-    memcpy(&dataM[offset], value.data(), value.size());
+    ensureDataSize(offset + static_cast<unsigned>(value.size()));
+    std::memcpy(dataPtr() + offset, value.data(), value.size());
     invalidateIsDeletable();
 }
 
@@ -303,45 +401,53 @@ bool DataGridRowBuffer::isInserted()
 bool DataGridRowBuffer::isFieldModified(unsigned /*num*/)
 {
     // TODO: maintain on a per-field basis
-    return isModifiedM != 0;
+    return (flagsM & kFlagModified) != 0;
 }
 
 void DataGridRowBuffer::setIsModified(bool value)
 {
-    isModifiedM = (value) ? 1 : 0;
+    if (value)
+        flagsM |= kFlagModified;
+    else
+        flagsM &= static_cast<uint8_t>(~kFlagModified);
 }
 
 void DataGridRowBuffer::invalidateIsDeletable()
 {
-    isDeletableIsSetM = 0;
-    isDeletableM = 0;
+    flagsM &= static_cast<uint8_t>(~(kFlagDeletableSet | kFlagDeletable));
 }
 
 bool DataGridRowBuffer::isDeletable()
 {
-    wxASSERT(isDeletableIsSetM);
-    return isDeletableM != 0;
+    wxASSERT((flagsM & kFlagDeletableSet) != 0);
+    return (flagsM & kFlagDeletable) != 0;
 }
 
 bool DataGridRowBuffer::isDeletableIsSet()
 {
-    return isDeletableIsSetM != 0;
+    return (flagsM & kFlagDeletableSet) != 0;
 }
 
 void DataGridRowBuffer::setIsDeletable(bool value)
 {
-    isDeletableIsSetM = 1;
-    isDeletableM = value;
+    flagsM |= kFlagDeletableSet;
+    if (value)
+        flagsM |= kFlagDeletable;
+    else
+        flagsM &= static_cast<uint8_t>(~kFlagDeletable);
 }
 
 bool DataGridRowBuffer::isDeleted()
 {
-    return isDeletedM != 0;
+    return (flagsM & kFlagDeleted) != 0;
 }
 
 void DataGridRowBuffer::setIsDeleted(bool value)
 {
-    isDeletedM = (value) ? 1 : 0;
+    if (value)
+        flagsM |= kFlagDeleted;
+    else
+        flagsM &= static_cast<uint8_t>(~kFlagDeleted);
 }
 
 InsertedGridRowBuffer::InsertedGridRowBuffer(unsigned fieldCount)

@@ -29,6 +29,7 @@
 #include <list>
 
 #include "engine/db/IStatement.h"
+#include "gui/controls/DataGridRowBuffer.h"
 
 #include <chrono>
 #include <ctime>
@@ -420,11 +421,14 @@ private:
     const bool readOnlyM;
     fr::IStatementPtr statementDALM;
     std::vector<ResultsetColumnDef*> columnDefsM;
+    DataGridRowBufferPool rowPoolM;
     std::vector<DataGridRowBuffer*> buffersM;
     std::map<wxString, UniqueConstraint *> statementTablesM;
     std::map<wxString, UniqueConstraint *>::iterator deleteFromM;
     std::list<UniqueConstraint> dbKeysM;
     unsigned bufferSizeM;
+    unsigned stringCountM;
+    unsigned blobCountM;
 
     void getColumnInfo(Database* db, unsigned col, bool& readOnly,
         bool& nullable);
@@ -436,7 +440,8 @@ public:
     ~DataGridRows();
 
     void addRow(fr::IStatementPtr statement);
-    DataGridRowBuffer* fetchRowBuffer(fr::IStatementPtr statement);
+    DataGridRowBuffer* fetchRowBuffer(fr::IStatementPtr statement,
+        bool preloadBlobs = true);
     void addRows(const std::vector<DataGridRowBuffer*>& rowBuffers);
     void clear();
     unsigned getRowCount();

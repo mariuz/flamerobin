@@ -429,6 +429,87 @@ int main()
             "Cancelled Ctrl+End fetch does not jump cursor") && ok;
     }
 
+    // Test 9: Packed DataGridRowBuffer bitsets (<=64 and >64 columns),
+    // inline/heap binary storage promotion, copy semantics, and chunked pool.
+    {
+        // Wide row (> 64 columns) exercises extraBitWordsM overflow path
+        const unsigned wideCols = 130;
+        DataGridRowBuffer wide(wideCols, 16, 4, 0);
+        ok = check(wide.isFieldNull(0) && wide.isFieldNull(63)
+            && wide.isFieldNull(64) && wide.isFieldNull(129),
+            "Wide DataGridRowBuffer initializes all 130 columns to NULL") && ok;
+        ok = check(!wide.isFieldNull(130),
+            "Wide DataGridRowBuffer out-of-range null check returns false") && ok;
+
+        wide.setFieldNull(0, false);
+        wide.setFieldNull(63, false);
+        wide.setFieldNull(64, false);
+        wide.setFieldNull(129, false);
+        ok = check(!wide.isFieldNull(0) && !wide.isFieldNull(63)
+            && !wide.isFieldNull(64) && !wide.isFieldNull(129)
+            && wide.isFieldNull(65) && wide.isFieldNull(128),
+            "Wide DataGridRowBuffer toggles inline and overflow null bits independently") && ok;
+
+        wide.setString(0, "first");
+        wide.setString(64, "col64");
+        wide.setString(129, "last");
+        ok = check(wide.isStringLoaded(0) && wide.isStringLoaded(64)
+            && wide.isStringLoaded(129) && !wide.isStringLoaded(1)
+            && !wide.isStringLoaded(65),
+            "Wide DataGridRowBuffer tracks string-loaded bits across inline and overflow words") && ok;
+
+        // Exercise inline (<= 32B) to heap (> 32B) promotion without losing earlier bytes
+        wide.setValue(0, 123456);
+        wide.setValue(8, int64_t(987654321012345LL));
+        wide.setValue(48, 3.14159265358979);
+        int iv = 0;
+        int64_t i64 = 0;
+        double dv = 0.0;
+        ok = check(wide.getValue(0, iv) && iv == 123456
+            && wide.getValue(8, i64) && i64 == 987654321012345LL
+            && wide.getValue(48, dv) && dv > 3.14159 && dv < 3.14160,
+            "DataGridRowBuffer preserves inline data across heap promotion") && ok;
+
+        // Copy constructor preserves bitsets/data/strings and clears pooled flag
+        wide.setPooled(true);
+        DataGridRowBuffer copy(&wide);
+        int ivCopy = 0;
+        double dvCopy = 0.0;
+        ok = check(!copy.isPooled()
+            && !copy.isFieldNull(129) && copy.isFieldNull(128)
+            && copy.isStringLoaded(64) && copy.getString(64) == "col64"
+            && copy.getValue(0, ivCopy) && ivCopy == 123456
+            && copy.getValue(48, dvCopy) && dvCopy == dv,
+            "DataGridRowBuffer copy preserves state and clears pooled flag") && ok;
+        wide.setPooled(false);
+
+        // Chunked pool spanning multiple 256-row chunks
+        DataGridRowBufferPool pool;
+        std::vector<DataGridRowBuffer*> pooledRows;
+        pooledRows.reserve(600);
+        for (int i = 0; i < 600; ++i)
+        {
+            DataGridRowBuffer* r = pool.allocate(4, 12, 1, 0);
+            r->setFieldNull(0, false);
+            r->setValue(0, i);
+            r->setFieldNull(1, false);
+            r->setString(0, wxString::Format("pooled_%d", i));
+            pooledRows.push_back(r);
+        }
+        int lastVal = 0;
+        pooledRows[599]->getValue(0, lastVal);
+        ok = check(pool.chunkCount() == 3 && pooledRows[599]->isPooled()
+            && lastVal == 599 && pooledRows[599]->getString(0) == "pooled_599",
+            "DataGridRowBufferPool allocates 600 rows across 3 contiguous chunks") && ok;
+
+        for (DataGridRowBuffer* r : pooledRows)
+            DataGridRowBufferPool::destroy(r);
+        pooledRows.clear();
+        pool.releaseChunks();
+        ok = check(pool.chunkCount() == 0,
+            "DataGridRowBufferPool cleanly releases all chunks") && ok;
+    }
+
     std::cout << "DataGrid Large Fetch Regression Tests completed: "
               << (ok ? "ALL PASSED" : "SOME FAILED") << "\n";
     return ok ? 0 : 1;
