@@ -42,6 +42,7 @@ private:
     wxStaticText *m_staticText2;
     wxStaticText *dateTimeTextM;
     wxTextCtrl *textctrl_search;
+    wxChoice *choice_database;
     wxStyledTextCtrl *textctrl_statement;
     wxButton *button_search;
     wxButton *button_delete;
@@ -50,6 +51,8 @@ private:
     wxListBox *listbox_search;
     wxGauge *gauge_progress;
     void setSearching(bool searching);
+    void populateDatabaseChoices();
+    void performSearch();
     wxSplitterWindow* mainSplitter;
     wxPanel* leftSplitterPanel;
     wxPanel* rightSplitterPanel;
@@ -59,13 +62,15 @@ private:
         ID_button_search = 101,
         ID_button_delete,
         ID_button_copy,
-        ID_listbox_search
+        ID_listbox_search,
+        ID_choice_database
     };
     void OnButtonSearchClick(wxCommandEvent& event);
     void OnButtonDeleteClick(wxCommandEvent& event);
     void OnButtonCopyClick(wxCommandEvent& event);
     void OnListBoxSelect(wxCommandEvent& event);
     void OnListBoxSearchDoubleClick(wxCommandEvent& event);
+    void OnDatabaseFilterChange(wxCommandEvent& event);
 public:
     StatementHistoryDialog(wxWindow *parent, StatementHistory *history,
         const wxString& title = "SQL Statement History");

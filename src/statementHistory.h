@@ -25,6 +25,7 @@
 #define FR_HISTORY_H
 
 #include <wx/wx.h>
+#include <cstdint>
 #include <vector>
 
 class Database;
@@ -35,11 +36,31 @@ public:
     typedef size_t Position;
 
 private:
-    StatementHistory(const wxString& storageName);
-    wxString getFilename(Position item);
+    struct Entry
+    {
+        int64_t timestamp = 0;
+        wxString dbTag;
+        wxString sql;
+    };
+
+    StatementHistory(const wxString& storageName,
+        const wxString& historyDirOverride = wxEmptyString);
+
+    wxString getLegacyFilename(Position item) const;
+    void ensureDirExists() const;
+    void load();
+    bool loadStoreFile();
+    void migrateLegacyFiles();
+    bool rewriteStore() const;
+    bool appendRecord(const Entry& entry) const;
+
     wxString storageNameM;
+    wxString historyDirM;
+    wxString itemPrefixM;
     wxString filenamePrefixM;
-    Position sizeM;
+    wxString storePathM;
+    wxString defaultDbTagM;
+    std::vector<Entry> entriesM;
 
 public:
     // copy ctor needed for std:: containers
@@ -48,11 +69,23 @@ public:
     //! reads granularity from config() and gives pointer to appropriate history object
     static StatementHistory& get(Database *db);
 
-    wxString get(Position position);
-    wxDateTime getDateTime(Position position);
-    void add(const wxString&);
+    //! creates an isolated StatementHistory backed by an explicit directory (for tests)
+    static StatementHistory createForDirectory(const wxString& historyDir,
+        const wxString& storageName);
+
+    void setDefaultDatabaseTag(const wxString& dbTag);
+
+    wxString get(Position position) const;
+    wxDateTime getDateTime(Position position) const;
+    wxString getDatabaseTag(Position position) const;
+    void add(const wxString& str);
+    void add(const wxString& str, const wxString& dbTag);
     void deleteItems(const std::vector<Position>& items);
-    Position size();
+    Position size() const;
+
+    std::vector<wxString> getDatabaseTags() const;
+    std::vector<Position> search(const wxString& query,
+        const wxString& dbTagFilter = wxEmptyString) const;
 };
 
 #endif
