@@ -24,43 +24,70 @@
 #ifndef FR_DATAGRIDROWBUFFER_H
 #define FR_DATAGRIDROWBUFFER_H
 
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <new>
+#include <vector>
+
 #include "engine/db/IBlob.h"
 #include <core/FRInt128.h>
 #include <core/FRDecimal.h>
-
-
-struct DataGridRowBufferFieldAttr
-// use bits instead of bool here to save memory
-{
-    // Field is null or not
-    bool isNull:1; // accesed by indexM
-    // The buffer (stringsM) is loaded or not 
-    // ATT: isStringLoaded is used with stringsM (see below)
-    //      the size of stringsM can be less than fieldCount.
-    //      It is accesed by stringIndexM.
-    bool isStringLoaded:1;  // accessed by stringIndexM !!
-};
 
 // DataGridRowBuffer class
 class DataGridRowBuffer
 {
 private:
-    // use bits instead of bool here to use less memory
-    bool isModifiedM:1;
-    bool isDeletedM:1;
-    bool isDeletableIsSetM:1;
-    bool isDeletableM:1;
+    static constexpr uint8_t kFlagModified      = 1u << 0;
+    static constexpr uint8_t kFlagDeleted       = 1u << 1;
+    static constexpr uint8_t kFlagDeletableSet  = 1u << 2;
+    static constexpr uint8_t kFlagDeletable     = 1u << 3;
+    static constexpr uint8_t kFlagPooled        = 1u << 4;
+    static constexpr unsigned kInlineDataBytes  = 32;
+
+    uint32_t fieldCountM;
+    uint32_t dataSizeM;
+    uint32_t dataCapacityM;
+    uint8_t flagsM;
+
+    // Inline 64-column bitsets eliminate heap allocations for <= 64 columns.
+    // For > 64 columns, extraBitWordsM stores [nullWords | stringLoadedWords].
+    uint64_t inlineNullBitsM;
+    uint64_t inlineLoadedBitsM;
+    std::unique_ptr<uint64_t[]> extraBitWordsM;
+
+    // Inline binary storage eliminates heap allocations when fixed-width
+    // numeric/date/time payload fits within 32 bytes.
+    alignas(8) uint8_t inlineDataM[kInlineDataBytes];
+    std::unique_ptr<uint8_t[]> heapDataM;
+
+    unsigned extraWordCount() const;
+    uint8_t* dataPtr();
+    const uint8_t* dataPtr() const;
+    void ensureDataSize(unsigned needed);
+
 protected:
-    std::vector<DataGridRowBufferFieldAttr> fieldAttrM;
-    std::vector<uint8_t> dataM;
     std::vector<wxString> stringsM;
     std::vector<fr::IBlobPtr> blobsM;
     void invalidateIsDeletable();
     void setIsModified(bool value);
 public:
-    DataGridRowBuffer(unsigned fieldCount);
+    explicit DataGridRowBuffer(unsigned fieldCount,
+        unsigned initialDataBytes = 0,
+        unsigned stringCapacity = 0,
+        unsigned blobCapacity = 0);
     DataGridRowBuffer(const DataGridRowBuffer* other);
     virtual ~DataGridRowBuffer() {}
+
+    bool isPooled() const { return (flagsM & kFlagPooled) != 0; }
+    void setPooled(bool value)
+    {
+        if (value)
+            flagsM |= kFlagPooled;
+        else
+            flagsM &= static_cast<uint8_t>(~kFlagPooled);
+    }
 
     wxString getString(unsigned index) const;
     const wxString& getStringRef(unsigned index) const;
@@ -99,6 +126,73 @@ public:
     void setIsDeletable(bool value);
     bool isDeleted();
     void setIsDeleted(bool value);
+};
+
+// Chunked arena pool for fetched DataGridRowBuffer instances.
+// Eliminates per-row heap allocations and improves cache locality across
+// sorting, filtering, and painting. Callers destroy individual objects via
+// destroy() (which invokes ~DataGridRowBuffer() for pooled buffers and
+// delete for standalone heap buffers) before releaseChunks().
+class DataGridRowBufferPool
+{
+public:
+    static constexpr size_t kChunkSize = 256;
+
+private:
+    struct Chunk
+    {
+        alignas(DataGridRowBuffer) unsigned char storage[kChunkSize * sizeof(DataGridRowBuffer)];
+        size_t used = 0;
+    };
+
+    std::mutex mutexM;
+    std::vector<std::unique_ptr<Chunk>> chunksM;
+
+public:
+    DataGridRowBufferPool() = default;
+    DataGridRowBufferPool(const DataGridRowBufferPool&) = delete;
+    DataGridRowBufferPool& operator=(const DataGridRowBufferPool&) = delete;
+
+    DataGridRowBuffer* allocate(unsigned fieldCount,
+        unsigned initialDataBytes = 0,
+        unsigned stringCapacity = 0,
+        unsigned blobCapacity = 0)
+    {
+        void* slot = nullptr;
+        {
+            std::lock_guard<std::mutex> lock(mutexM);
+            if (chunksM.empty() || chunksM.back()->used >= kChunkSize)
+                chunksM.push_back(std::make_unique<Chunk>());
+            Chunk* chunk = chunksM.back().get();
+            slot = chunk->storage + (chunk->used++ * sizeof(DataGridRowBuffer));
+        }
+        DataGridRowBuffer* buf = new (slot) DataGridRowBuffer(
+            fieldCount, initialDataBytes, stringCapacity, blobCapacity);
+        buf->setPooled(true);
+        return buf;
+    }
+
+    static void destroy(DataGridRowBuffer* buf)
+    {
+        if (!buf)
+            return;
+        if (buf->isPooled())
+            buf->~DataGridRowBuffer();
+        else
+            delete buf;
+    }
+
+    void releaseChunks()
+    {
+        std::lock_guard<std::mutex> lock(mutexM);
+        chunksM.clear();
+    }
+
+    size_t chunkCount()
+    {
+        std::lock_guard<std::mutex> lock(mutexM);
+        return chunksM.size();
+    }
 };
 
 // class for rows inserted by user - to minimize memory usage of regular rows

@@ -198,13 +198,15 @@ void DataGridTable::startBackgroundFetch()
     wxGrid* view = GetView();
     const int viewId = view ? view->GetId() : wxID_ANY;
     const uint64_t generation = fetchGenerationM.fetch_add(1, std::memory_order_acq_rel) + 1;
+    const size_t initialRowCount = rowsM.getRowCount();
     fr::IStatementPtr stmt = statementDALM;
 
     cancelFetchM = false;
     fetchThreadRunningM = true;
     backgroundFetchThreadM = std::thread(
         &DataGridTable::backgroundFetchWorker, this,
-        generation, static_cast<wxEvtHandler*>(view), viewId, std::move(stmt));
+        generation, static_cast<wxEvtHandler*>(view), viewId, std::move(stmt),
+        initialRowCount);
 }
 
 void DataGridTable::stopBackgroundFetch(bool interruptServer)
@@ -283,13 +285,16 @@ unsigned DataGridTable::processPendingBatches()
 }
 
 void DataGridTable::backgroundFetchWorker(uint64_t generation,
-    wxEvtHandler* view, int viewId, fr::IStatementPtr statement)
+    wxEvtHandler* view, int viewId, fr::IStatementPtr statement,
+    size_t initialRowCount)
 {
     constexpr size_t kMaxBatchRows = 250;
+    constexpr size_t kEagerBlobPreloadRows = 250;
     constexpr auto kFlushInterval = std::chrono::milliseconds(100);
 
     std::vector<DataGridRowBuffer*> batch;
     batch.reserve(kMaxBatchRows);
+    size_t totalRows = initialRowCount;
     bool eof = false;
     auto lastFlush = std::chrono::steady_clock::now();
 
@@ -320,8 +325,15 @@ void DataGridTable::backgroundFetchWorker(uint64_t generation,
 
         try
         {
-            DataGridRowBuffer* buf = rowsM.fetchRowBuffer(statement);
+            // Eagerly preload BLOB previews for the first 250 rows so small
+            // result sets and initial viewports remain available even after
+            // commit; defer BLOB reads on deeper rows to on-demand viewport
+            // paint once background fetching finishes so large Fetch-All runs
+            // avoid thousands of synchronous BLOB round-trips.
+            const bool preloadBlobs = (totalRows < kEagerBlobPreloadRows);
+            DataGridRowBuffer* buf = rowsM.fetchRowBuffer(statement, preloadBlobs);
             batch.push_back(buf);
+            ++totalRows;
         }
         catch (const std::exception& e)
         {
@@ -823,8 +835,16 @@ wxString DataGridTable::GetValue(int row, int col)
             return "N/A";
         if (rowsM.isFieldNull(realRow, col))
             return "[null]";
+        // Never touch Firebird BLOB handles from UI paint while the background
+        // fetch thread is actively reading from the same statement/attachment;
+        // once background fetching completes, unloaded BLOB previews load lazily
+        // on demand for visible rows.
+        wxString s;
+        if (isBackgroundFetching() && rowsM.isBlobColumn(col))
+            s = rowsM.getCachedFieldValue(rowsM.getRowBuffer(realRow), col);
+        else
+            s = rowsM.getFieldValue(realRow, col);
         // limit returned string to first line (speeds up output in grid) unless multiline display is enabled
-        wxString s(rowsM.getFieldValue(realRow, col));
         if (!GridCellFormats::get().showMultilineText())
         {
             size_t eol = s.find_first_of("\r\n");

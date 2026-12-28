@@ -60,6 +60,73 @@
 
 using namespace fr;
 
+namespace
+{
+
+const char kHexUpper[16] = {
+    '0', '1', '2', '3', '4', '5', '6', '7',
+    '8', '9', 'A', 'B', 'C', 'D', 'E', 'F'
+};
+
+const char kHexLower[16] = {
+    '0', '1', '2', '3', '4', '5', '6', '7',
+    '8', '9', 'a', 'b', 'c', 'd', 'e', 'f'
+};
+
+wxString formatOctetsHexUpper(const std::string& value)
+{
+    const size_t len = value.length();
+    if (len == 16)
+    {
+        char out[36];
+        const uint8_t* b = reinterpret_cast<const uint8_t*>(value.data());
+        size_t pos = 0;
+        for (size_t i = 0; i < 16; ++i)
+        {
+            if (i == 4 || i == 6 || i == 8 || i == 10)
+                out[pos++] = '-';
+            out[pos++] = kHexUpper[b[i] >> 4];
+            out[pos++] = kHexUpper[b[i] & 0x0F];
+        }
+        return wxString::FromAscii(out, 36);
+    }
+
+    std::string out;
+    out.resize(len * 2);
+    const uint8_t* b = reinterpret_cast<const uint8_t*>(value.data());
+    for (size_t i = 0; i < len; ++i)
+    {
+        out[i * 2] = kHexUpper[b[i] >> 4];
+        out[i * 2 + 1] = kHexUpper[b[i] & 0x0F];
+    }
+    return wxString::FromAscii(out.data(), out.size());
+}
+
+void appendBinaryBlobHex(std::string& out, const uint8_t* data, int size)
+{
+    for (int i = 0; i < size; i += 8)
+    {
+        int last = std::min(8, size - i);
+        for (int j = 0; j < last; ++j)
+        {
+            const uint8_t byte = data[i + j];
+            out.push_back(kHexUpper[byte >> 4]);
+            out.push_back(kHexUpper[byte & 0x0F]);
+        }
+        out.push_back(' ');
+        if (((i + 8) % 32) == 0)
+            out.push_back('\n');
+    }
+}
+
+void appendHexU32Lower(std::string& out, uint32_t v)
+{
+    for (int shift = 28; shift >= 0; shift -= 4)
+        out.push_back(kHexLower[(v >> shift) & 0x0F]);
+}
+
+} // namespace
+
 
 GridCellFormats::GridCellFormats()
     : ConfigCache(config())
@@ -1058,17 +1125,21 @@ DBKeyColumnDef::DBKeyColumnDef(const wxString& name, unsigned offset,
 wxString DBKeyColumnDef::getAsString(DataGridRowBuffer* buffer, Database*)
 {
     wxASSERT(buffer);
-    wxString ret;
-    for (int i = 0; i < (int)sizeM / 8; i++)
+    const int chunks = static_cast<int>(sizeM / 8);
+    std::string out;
+    out.reserve(static_cast<size_t>(chunks) * 18);
+    for (int i = 0; i < chunks; i++)
     {
         if (i > 0)
-            ret += "-";
+            out.push_back('-');
         int v1 = 0, v2 = 0;
-        buffer->getValue(offsetM+i*8, v1);
-        buffer->getValue(offsetM+i*8+4, v2);
-        ret += wxString::Format("%08x:%08x", (unsigned)v1, (unsigned)v2);
+        buffer->getValue(offsetM + i * 8, v1);
+        buffer->getValue(offsetM + i * 8 + 4, v2);
+        appendHexU32Lower(out, static_cast<uint32_t>(v1));
+        out.push_back(':');
+        appendHexU32Lower(out, static_cast<uint32_t>(v2));
     }
-    return ret;
+    return wxString::FromAscii(out.data(), out.size());
 }
 
 void DBKeyColumnDef::setFromString(DataGridRowBuffer* /*buffer*/,
@@ -1964,6 +2035,8 @@ public:
         fr::IStatementPtr statement, wxMBConv* converter, Database* db) override;
     virtual void setFromString(DataGridRowBuffer* buffer,
         const wxString& source);
+    void setValueDeferred(DataGridRowBuffer* buffer, unsigned col,
+        fr::IStatementPtr statement);
     virtual bool isBlob() const override { return true; }
     virtual bool isTextualBlob() const override { return textualM; }
     bool isTextual() { return textualM; };
@@ -1992,15 +2065,18 @@ wxString BlobColumnDef::readBlobPreview(fr::IBlobPtr b) const
     if (!b)
         return wxEmptyString;
 
-    std::string result;
     int bytesToFetch = GridCellFormats::get().maxBlobBytesToFetch();
+    std::string result;
+    if (bytesToFetch > 0)
+        result.reserve(static_cast<size_t>(textualM ? bytesToFetch : (bytesToFetch * 2 + bytesToFetch / 4 + 16)));
     try
     {
         b->open();
         while (bytesToFetch > 0)
         {
-            char buffer[1025];
-            int size = b->read((void*)buffer, 1024);
+            char buffer[1024];
+            int chunk = std::min(bytesToFetch, 1024);
+            int size = b->read((void*)buffer, chunk);
             if (size < 1)
                 break;
             bytesToFetch -= size;
@@ -2008,22 +2084,10 @@ wxString BlobColumnDef::readBlobPreview(fr::IBlobPtr b) const
             {
                 result.append(buffer, static_cast<size_t>(size));
             }
-            else    // binary (show as hexadecimal)
+            else    // binary (show as hexadecimal via lookup table)
             {
-                for (int i = 0; i < size; i += 8)
-                {
-                    int last = 8;
-                    if (i + last >= size)
-                        last = size - i;
-                    for (int j = 0; j < last; j++)
-                    {
-                        result += wx2std(wxString::Format("%02X",
-                            (unsigned char)(buffer[i + j])));
-                    }
-                    result += " ";
-                    if (((i + 8) % 32) == 0)
-                        result += "\n";
-                }
+                appendBinaryBlobHex(result,
+                    reinterpret_cast<const uint8_t*>(buffer), size);
             }
         }
         b->close();
@@ -2033,6 +2097,9 @@ wxString BlobColumnDef::readBlobPreview(fr::IBlobPtr b) const
         try { b->close(); } catch (...) {}
         return _("[ERROR]");
     }
+
+    if (!textualM)
+        return wxString::FromAscii(result.data(), result.size());
 
     wxMBConv& conv = converterM ? *converterM : wxConvUTF8;
     wxString wxs(result.c_str(), conv);
@@ -2089,11 +2156,9 @@ wxString BlobColumnDef::getAsCachedString(
     wxASSERT(buffer);
     if (buffer->isStringLoaded(stringIndexM))
         return buffer->getStringRef(stringIndexM);
-    if (!GridCellFormats::get().showBlobContent())
-        return _("[BLOB]");
     if (!textualM && !GridCellFormats::get().showBinaryBlobContent())
         return _("[BINARY]");
-    return wxEmptyString;
+    return textualM ? _("[BLOB]") : _("[BINARY]");
 }
 
 void BlobColumnDef::setFromString(DataGridRowBuffer* /*buffer*/,
@@ -2127,6 +2192,14 @@ void BlobColumnDef::setValue(DataGridRowBuffer* buffer, unsigned col,
     {
         buffer->setString(stringIndexM, readBlobPreview(b));
     }
+}
+
+void BlobColumnDef::setValueDeferred(DataGridRowBuffer* buffer, unsigned col,
+    fr::IStatementPtr statement)
+{
+    wxASSERT(buffer);
+    fr::IBlobPtr b = statement->getBlob(col - 1);
+    buffer->setBlob(indexM, b);
 }
 
 // StringColumnDef class
@@ -2231,20 +2304,7 @@ void StringColumnDef::setValue(DataGridRowBuffer* buffer, unsigned col,
     {
         std::string value;
         statement->Get(col, value);
-        wxString val;
-        if (value.length() == 16)
-        {
-            const uint8_t* b = reinterpret_cast<const uint8_t*>(value.data());
-            val = wxString::Format("%02X%02X%02X%02X-%02X%02X-%02X%02X-%02X%02X-%02X%02X%02X%02X%02X%02X",
-                b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
-                b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]);
-        }
-        else
-        {
-            for (std::string::size_type p = 0; p < value.length(); p++)
-                val += wxString::Format("%02X", uint8_t(value[p]));
-        }
-        buffer->setString(indexM, val);
+        buffer->setString(indexM, formatOctetsHexUpper(value));
     }
     else
     {
@@ -2266,20 +2326,7 @@ void StringColumnDef::setValue(DataGridRowBuffer* buffer, unsigned col,
     if (statement->getColumnSubtype(col - 1) == 1) // charset OCTETS
     {
         std::string value = statement->getString(col - 1);
-        wxString val;
-        if (value.length() == 16)
-        {
-            const uint8_t* b = reinterpret_cast<const uint8_t*>(value.data());
-            val = wxString::Format("%02X%02X%02X%02X-%02X%02X-%02X%02X-%02X%02X-%02X%02X%02X%02X%02X%02X",
-                b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
-                b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]);
-        }
-        else
-        {
-            for (std::string::size_type p = 0; p < value.length(); p++)
-                val += wxString::Format("%02X", uint8_t(value[p]));
-        }
-        buffer->setString(indexM, val);
+        buffer->setString(indexM, formatOctetsHexUpper(value));
     }
     else
     {
@@ -2328,7 +2375,8 @@ void BooleanColumnDef::setValue(DataGridRowBuffer* buffer, unsigned col,
 
 // DataGridRows class
 DataGridRows::DataGridRows(Database* db)
-    : bufferSizeM(0), databaseM(db), readOnlyM(false)
+    : databaseM(db), readOnlyM(false), bufferSizeM(0),
+      stringCountM(0), blobCountM(0)
 {
 }
 
@@ -2366,9 +2414,12 @@ void DataGridRows::addRows(const std::vector<DataGridRowBuffer*>& rowBuffers)
     buffersM.insert(buffersM.end(), rowBuffers.begin(), rowBuffers.end());
 }
 
-DataGridRowBuffer* DataGridRows::fetchRowBuffer(fr::IStatementPtr statement)
+DataGridRowBuffer* DataGridRows::fetchRowBuffer(fr::IStatementPtr statement,
+    bool preloadBlobs)
 {
-    DataGridRowBuffer* buffer = new DataGridRowBuffer(columnDefsM.size());
+    DataGridRowBuffer* buffer = rowPoolM.allocate(
+        static_cast<unsigned>(columnDefsM.size()),
+        bufferSizeM, stringCountM, blobCountM);
     // if anything fails, make sure we release the memory
     try
     {
@@ -2382,21 +2433,29 @@ DataGridRowBuffer* DataGridRows::fetchRowBuffer(fr::IStatementPtr statement)
             buffer->setFieldNull(idx, isNull);
             if (!isNull)
             {
-                columnDefsM[idx]->setValue(buffer, idx + 1, statement,
-                    databaseM->getCharsetConverter(), databaseM);
+                if (!preloadBlobs && columnDefsM[idx]->isBlob())
+                {
+                    static_cast<BlobColumnDef*>(columnDefsM[idx])
+                        ->setValueDeferred(buffer, idx + 1, statement);
+                }
+                else
+                {
+                    columnDefsM[idx]->setValue(buffer, idx + 1, statement,
+                        databaseM->getCharsetConverter(), databaseM);
+                }
             }
         }
     }
     catch (const std::exception& e)
     {
         wxLogDebug("DataGridRows::fetchRowBuffer() error: %s", e.what());
-        delete buffer;
+        DataGridRowBufferPool::destroy(buffer);
         throw;
     }
     catch (...)
     {
         wxLogDebug("DataGridRows::fetchRowBuffer() unknown error.");
-        delete buffer;
+        DataGridRowBufferPool::destroy(buffer);
         throw;
     }
     return buffer;
@@ -2407,7 +2466,10 @@ void DataGridRows::addRow(fr::IStatementPtr statement)
     addRow(fetchRowBuffer(statement));
 }
 
-    void freeBuffer(DataGridRowBuffer* buffer) { delete buffer; }
+    void freeBuffer(DataGridRowBuffer* buffer)
+    {
+        DataGridRowBufferPool::destroy(buffer);
+    }
 
     void freeColumnDef(ResultsetColumnDef* columnDef) { delete columnDef; }
 
@@ -2418,6 +2480,7 @@ void DataGridRows::clear()
         for_each(buffersM.begin(), buffersM.end(), freeBuffer);
         buffersM.clear();
     }
+    rowPoolM.releaseChunks();
     if (columnDefsM.size())
     {
         for_each(columnDefsM.begin(), columnDefsM.end(), freeColumnDef);
@@ -2428,6 +2491,8 @@ void DataGridRows::clear()
     dbKeysM.clear();
     statementDALM = nullptr;
     bufferSizeM = 0;
+    stringCountM = 0;
+    blobCountM = 0;
 }
 
 bool DataGridRows::canRemoveRow(size_t row)
@@ -2796,6 +2861,8 @@ bool DataGridRows::initialize(fr::IStatementPtr statement)
         bufferSizeM += columnDef->getBufferSize();
         columnDefsM.push_back(columnDef);
     }
+    stringCountM = stringIndex;
+    blobCountM = blobIndex;
     return true;
 }
 
@@ -3325,7 +3392,7 @@ wxString DataGridRows::setFieldValue(unsigned row, unsigned col,
     }
     catch(...)
     {
-        delete buffersM[row];       // delete the new record as it is invalid
+        DataGridRowBufferPool::destroy(buffersM[row]);       // delete the new record as it is invalid
         buffersM[row] = oldRecord;
         throw;
     }
